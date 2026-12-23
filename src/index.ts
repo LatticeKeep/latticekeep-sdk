@@ -56,6 +56,30 @@ export {
 } from "./crypto/index.js";
 export type { MlDsaSignOptions } from "./crypto/index.js";
 
+export {
+  encodeMlDsaSignatureData,
+  decodeMlDsaSignatureData,
+  buildExternalVerifierPayload,
+  encodeSignerKind,
+  encodeSignerRole,
+  encodeInitialSigner,
+  encodeAuthMode,
+  decodeAuthMode,
+  encodeGuardianConfig,
+  decodeGuardianConfig,
+  encodeAssetPolicy,
+  decodeAssetPolicy,
+  encodeInitialAssetPolicy,
+  encodeProposalAction,
+  encodeHybridSignatures,
+  encodeSignerSignature,
+  decodeVaultConfig,
+  decodeProposalRecord,
+  decodeRecoveryRecord,
+  decodeSpendWindowState,
+} from "./xdr/index.js";
+export type { ExternalVerifierPayload } from "./xdr/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,

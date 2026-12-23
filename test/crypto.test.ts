@@ -18,7 +18,6 @@ import {
   MLDSA87_SIG_LENGTH,
   DEFAULT_VERIFIER_CONTEXT,
 } from "../src/index.js";
-import type { MlDsaLevel } from "../src/index.js";
 
 describe("ML-DSA keygen", () => {
   it.each([
