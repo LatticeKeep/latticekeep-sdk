@@ -112,6 +112,16 @@ export type {
   SimulationResult,
 } from "./rpc/index.js";
 
+export {
+  MlDsaVerifierClient,
+  resolveVerifierContext,
+  HybridVaultClient,
+} from "./contracts/index.js";
+export type {
+  MlDsaVerifierClientOptions,
+  HybridVaultClientOptions,
+} from "./contracts/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,
