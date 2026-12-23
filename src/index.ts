@@ -83,6 +83,22 @@ export {
 } from "./xdr/index.js";
 export type { ExternalVerifierPayload } from "./xdr/index.js";
 
+export {
+  computeSorobanAuthPayloadHash,
+  signAuthEntryWithEd25519,
+  signAuthEntryWithMlDsa,
+  assembleHybridAuthEntry,
+  createDummyHybridSignatures,
+  buildUnsignedAuthEntry,
+} from "./auth/index.js";
+export type {
+  SorobanAuthPayloadParams,
+  Ed25519SignAuthParams,
+  MlDsaSignAuthParams,
+  AssembleHybridAuthEntryParams,
+  DummySignerDescriptor,
+} from "./auth/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,
