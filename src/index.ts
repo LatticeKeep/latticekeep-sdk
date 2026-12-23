@@ -122,6 +122,10 @@ export type {
   HybridVaultClientOptions,
 } from "./contracts/index.js";
 
+export { KeypairWalletAdapter } from "./wallets/index.js";
+export { FreighterWalletAdapter } from "./wallets/index.js";
+export type { Ed25519WalletAdapter } from "./wallets/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,
