@@ -40,6 +40,22 @@ export {
   SignerRole,
   ProposalStatus,
 } from "./types.js";
+export {
+  generateMlDsaKeypair,
+  computeMlDsaKeyHash,
+  inferMlDsaLevel,
+  signMlDsa,
+  verifyMlDsa,
+  generateEd25519Keypair,
+  ed25519FromSecret,
+  ed25519PublicKeyBytes,
+  signEd25519,
+  verifyEd25519,
+  encryptMlDsaKeystore,
+  decryptMlDsaKeystore,
+} from "./crypto/index.js";
+export type { MlDsaSignOptions } from "./crypto/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,
