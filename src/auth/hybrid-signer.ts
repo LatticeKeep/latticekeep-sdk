@@ -1,4 +1,5 @@
-import { xdr, Address, Keypair } from "@stellar/stellar-sdk";
+import { xdr, Address } from "@stellar/stellar-sdk";
+import type { Keypair } from "@stellar/stellar-sdk";
 import type { MlDsaLevel } from "../constants.js";
 import {
   DEFAULT_VERIFIER_CONTEXT,
