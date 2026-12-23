@@ -99,6 +99,19 @@ export type {
   DummySignerDescriptor,
 } from "./auth/index.js";
 
+export {
+  createRpcServer,
+  getNetworkPassphrase,
+  fundTestnetAccount,
+  simulateHybridTransaction,
+} from "./rpc/index.js";
+export type {
+  LatticeKeepRpcOptions,
+  FundbotResult,
+  SimulateHybridTransactionParams,
+  SimulationResult,
+} from "./rpc/index.js";
+
 export type {
   MlDsaKeypair,
   InitialSigner,
