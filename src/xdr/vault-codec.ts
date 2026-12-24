@@ -1,4 +1,4 @@
-import { xdr, Address } from "@stellar/stellar-sdk";
+import { xdr, Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { DuplicateSignerError, XdrCodecError } from "../errors.js";
 import {
   SignerKind,
@@ -443,4 +443,28 @@ export function decodeRecoveryRecord(val: xdr.ScVal): RecoveryRecord {
     proposedLedger: asNumber(native["proposed_ledger"]),
     status: statusNum as ProposalStatus,
   };
+}
+
+export interface VaultConstructorParams {
+  verifier: string;
+  initialSigners: InitialSigner[];
+  authMode: AuthMode;
+  timelockLedgers: number;
+  proposalGraceLedgers: number;
+  guardianConfig: GuardianConfig;
+  initialPolicies: InitialAssetPolicy[];
+}
+
+export function encodeVaultConstructorArgs(
+  params: VaultConstructorParams,
+): xdr.ScVal[] {
+  return [
+    new Address(params.verifier).toScVal(),
+    xdr.ScVal.scvVec(params.initialSigners.map(encodeInitialSigner)),
+    encodeAuthMode(params.authMode),
+    nativeToScVal(params.timelockLedgers, { type: "u32" }),
+    nativeToScVal(params.proposalGraceLedgers, { type: "u32" }),
+    encodeGuardianConfig(params.guardianConfig),
+    xdr.ScVal.scvVec(params.initialPolicies.map(encodeInitialAssetPolicy)),
+  ];
 }

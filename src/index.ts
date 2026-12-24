@@ -80,8 +80,9 @@ export {
   decodeProposalRecord,
   decodeRecoveryRecord,
   decodeSpendWindowState,
+  encodeVaultConstructorArgs,
 } from "./xdr/index.js";
-export type { ExternalVerifierPayload } from "./xdr/index.js";
+export type { ExternalVerifierPayload, VaultConstructorParams } from "./xdr/index.js";
 
 export {
   computeSorobanAuthPayloadHash,

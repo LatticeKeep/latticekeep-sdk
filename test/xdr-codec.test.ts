@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { xdr } from "@stellar/stellar-sdk";
+import { xdr, Address, scValToNative } from "@stellar/stellar-sdk";
 import {
   encodeMlDsaSignatureData,
   decodeMlDsaSignatureData,
@@ -14,11 +14,14 @@ import {
   decodeAssetPolicy,
   encodeHybridSignatures,
   encodeProposalAction,
+  encodeVaultConstructorArgs,
   SignerKind,
   SignerRole,
   generateMlDsaKeypair,
   signMlDsa,
   computeMlDsaKeyHash,
+  HybridVaultClient,
+  TESTNET_NETWORK_PASSPHRASE,
 } from "../src/index.js";
 import type {
   InitialSigner,
@@ -26,6 +29,7 @@ import type {
   GuardianConfig,
   AssetPolicy,
   SignerSignatureInput,
+  VaultConstructorParams,
 } from "../src/index.js";
 
 describe("MlDsaSignatureData XDR roundtrip", () => {
@@ -263,5 +267,100 @@ describe("ProposalAction encoding", () => {
       proposalGraceLedgers: 50,
     });
     expect(action.toXDR().length).toBeGreaterThan(0);
+  });
+});
+
+describe("HybridVaultClient.buildTransferOperation", () => {
+  const vaultId = "CDG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG42EVB";
+  const assetId = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
+  const dest = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
+
+  it("targets the asset contract, not the vault contract", () => {
+    const client = new HybridVaultClient({
+      contractId: vaultId,
+      server: {} as never,
+      networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
+    });
+
+    const op = client.buildTransferOperation(dest, assetId, 1000n);
+    const invoke = op.body.invokeHostFunctionOp.hostFunction.invokeContract;
+    const contractAddr = Address.fromScAddress(invoke.contractAddress);
+    expect(contractAddr.toString()).toBe(assetId);
+    expect(contractAddr.toString()).not.toBe(vaultId);
+  });
+
+  it("encodes arguments as [vault, destination, i128(amount)]", () => {
+    const client = new HybridVaultClient({
+      contractId: vaultId,
+      server: {} as never,
+      networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
+    });
+
+    const op = client.buildTransferOperation(dest, assetId, 5000n);
+    const invoke = op.body.invokeHostFunctionOp.hostFunction.invokeContract;
+    expect(invoke.functionName.toString()).toBe("transfer");
+
+    const fromAddr = Address.fromScVal(invoke.args[0]!);
+    expect(fromAddr.toString()).toBe(vaultId);
+
+    const toAddr = Address.fromScVal(invoke.args[1]!);
+    expect(toAddr.toString()).toBe(dest);
+  });
+});
+
+describe("encodeVaultConstructorArgs", () => {
+  it("produces exactly 7 ScVal entries", () => {
+    const params: VaultConstructorParams = {
+      verifier: "CDG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG42EVB",
+      initialSigners: [
+        { id: new Uint8Array(32).fill(0x01), kind: SignerKind.Ed25519, role: SignerRole.Owner },
+        { id: new Uint8Array(32).fill(0x02), kind: SignerKind.MlDsa65, role: SignerRole.Owner },
+      ],
+      authMode: { tag: "HybridRequired", config: { minEd25519: 1, minMldsa: 1 } },
+      timelockLedgers: 10,
+      proposalGraceLedgers: 20,
+      guardianConfig: { enabled: false, threshold: 0, delayLedgers: 0 },
+      initialPolicies: [],
+    };
+
+    const args = encodeVaultConstructorArgs(params);
+    expect(args).toHaveLength(7);
+    args.forEach((arg) => {
+      expect(arg).toBeInstanceOf(xdr.ScVal);
+    });
+  });
+
+  it("encodes verifier as Address, signers as Vec, authMode as tagged tuple", () => {
+    const params: VaultConstructorParams = {
+      verifier: "CDG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG42EVB",
+      initialSigners: [
+        { id: new Uint8Array(32).fill(0x11), kind: SignerKind.MlDsa44, role: SignerRole.Guardian },
+      ],
+      authMode: { tag: "PostQuantumOnly", config: { minMldsa: 1 } },
+      timelockLedgers: 50,
+      proposalGraceLedgers: 100,
+      guardianConfig: { enabled: true, threshold: 1, delayLedgers: 200 },
+      initialPolicies: [
+        {
+          asset: "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW",
+          policy: { allowlistEnabled: true, limit: 5000n, windowLedgers: 100 },
+          allowlist: ["GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H"],
+        },
+      ],
+    };
+
+    const args = encodeVaultConstructorArgs(params);
+    expect(args).toHaveLength(7);
+
+    const verifierAddr = Address.fromScVal(args[0]!);
+    expect(verifierAddr.toString()).toBe(params.verifier);
+
+    const signersVec = args[1]!.vec;
+    expect(signersVec).toBeTruthy();
+    expect(signersVec!.length).toBe(1);
+
+    const authModeVec = args[2]!.vec;
+    expect(authModeVec).toBeTruthy();
+    expect(scValToNative(authModeVec![0]!)).toBe("PostQuantumOnly");
   });
 });

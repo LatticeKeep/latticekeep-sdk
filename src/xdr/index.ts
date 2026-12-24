@@ -33,4 +33,6 @@ export {
   decodeVaultConfig,
   decodeProposalRecord,
   decodeRecoveryRecord,
+  encodeVaultConstructorArgs,
 } from "./vault-codec.js";
+export type { VaultConstructorParams } from "./vault-codec.js";

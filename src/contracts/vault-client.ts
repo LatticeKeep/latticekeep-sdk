@@ -218,10 +218,11 @@ export class HybridVaultClient {
     asset: string,
     amount: bigint,
   ): xdr.Operation {
-    return this.contract.call(
+    const tokenContract = new Contract(asset);
+    return tokenContract.call(
       "transfer",
+      new Address(this.contractId).toScVal(),
       new Address(destination).toScVal(),
-      new Address(asset).toScVal(),
       nativeToScVal(amount, { type: "i128" }),
     );
   }
