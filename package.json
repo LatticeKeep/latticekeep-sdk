@@ -36,7 +36,8 @@
     "test:watch": "vitest",
     "docs:build": "typedoc",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\""
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@noble/hashes": "^1.7.0",
