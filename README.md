@@ -1,8 +1,39 @@
 # @latticekeep/sdk
 
-**Testnet-Only and Unaudited (v0.1.0)**
+> **TESTNET ONLY | UNAUDITED | NO REAL FUNDS**
 
-TypeScript SDK and CLI for **LatticeKeep** — hybrid post-quantum smart accounts on Stellar Protocol 30 (CAP-87). Implements ML-DSA (FIPS 204) signature creation, Soroban XDR encoding, two-pass resource simulation, and typed contract clients for `mldsa-verifier` and `hybrid-vault`.
+[![CI](https://github.com/LatticeKeep/latticekeep-sdk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LatticeKeep/latticekeep-sdk/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+TypeScript SDK and CLI for **LatticeKeep** — hybrid post-quantum smart accounts on Stellar Protocol 30 (CAP-87). Implements ML-DSA (FIPS 204) signature creation, Soroban XDR encoding, two-pass resource simulation with Protocol 30 V1/V2 credentials, and typed contract clients for `mldsa-verifier` and `hybrid-vault`.
+
+**[Live App](https://latticekeep-app-gamma.vercel.app)** · **[Docs Portal](https://latticekeep.github.io/)** · **[SDK API Reference](https://latticekeep.github.io/latticekeep-sdk/)** · **[Contracts Repo](https://github.com/LatticeKeep/latticekeep-contracts)** · **[App Repo](https://github.com/LatticeKeep/latticekeep-app)**
+
+---
+
+## Architecture
+
+```mermaid
+graph TD
+    subgraph "TypeScript SDK (this repo)"
+        C[crypto/ — ML-DSA keygen, Ed25519, encrypted keystore]
+        X[xdr/ — Soroban XDR codecs for verifier + vault]
+        AU[auth/ — Soroban auth preimage V1/V2, hybrid signer]
+        R[rpc/ — RPC client, Friendbot, two-pass simulator]
+        CL[contracts/ — MlDsaVerifierClient, HybridVaultClient]
+        W[wallets/ — Keypair, Freighter adapters]
+        CLI[cli/ — latticekeep CLI]
+    end
+    subgraph Soroban
+        HV[hybrid-vault]
+        MV[mldsa-verifier]
+    end
+
+    AU -->|XDR auth entries| HV
+    R -->|simulateTransaction| HV
+    CL -->|typed calls| HV
+    HV -->|cross-contract| MV
+```
 
 ## Install
 
@@ -47,7 +78,20 @@ const payload = buildExternalVerifierPayload({
 // payload.sigData  — XDR-encoded MlDsaSignatureData (sig_data for verify())
 ```
 
-### Hybrid Vault — Multi-Signer Auth Entry
+### Encrypted Keystore
+
+```typescript
+import { generateMlDsaKeypair, encryptKeystore, decryptKeystore } from "@latticekeep/sdk";
+
+const kp = generateMlDsaKeypair("ML-DSA-65");
+const encrypted = await encryptKeystore(kp, "my-passphrase");
+// encrypted is a JSON-serializable object safe to write to disk
+
+const restored = await decryptKeystore(encrypted, "my-passphrase");
+// restored.secretKey === kp.secretKey
+```
+
+### Hybrid Vault — Multi-Signer Auth Entry (Protocol 30 V2 Credentials)
 
 ```typescript
 import {
@@ -57,8 +101,15 @@ import {
 } from "@latticekeep/sdk";
 
 // Each operator signs independently (can be offline / air-gapped):
-const edSig = signAuthEntryWithEd25519({ keypair, networkPassphrase, nonce, signatureExpirationLedger, invocation });
-const mlSig = signAuthEntryWithMlDsa({ level: "ML-DSA-65", secretKey, publicKey, networkPassphrase, nonce, signatureExpirationLedger, invocation });
+const edSig = signAuthEntryWithEd25519({
+  keypair, networkPassphrase, nonce, signatureExpirationLedger, invocation,
+  address: vaultContractId, // Protocol 30 V2 address-bound credential
+});
+const mlSig = signAuthEntryWithMlDsa({
+  level: "ML-DSA-65", secretKey, publicKey, networkPassphrase, nonce,
+  signatureExpirationLedger, invocation,
+  address: vaultContractId,
+});
 
 // Assembler collects signatures and builds the auth entry:
 const authEntry = assembleHybridAuthEntry({
@@ -68,6 +119,7 @@ const authEntry = assembleHybridAuthEntry({
   signatureExpirationLedger,
   signatures: [edSig, mlSig], // automatically sorted by signer_id
 });
+// Uses sorobanCredentialsAddressV2 on Protocol 30, falls back to V1
 ```
 
 ### Two-Pass Simulation
@@ -92,10 +144,10 @@ const result = await simulateHybridTransaction({
 // result.transaction — ready for fee-payer signing and submission
 ```
 
-### Typed Contract Clients
+### SAC Transfer & Governance Signing
 
 ```typescript
-import { HybridVaultClient, MlDsaVerifierClient, createRpcServer } from "@latticekeep/sdk";
+import { HybridVaultClient, createRpcServer } from "@latticekeep/sdk";
 
 const server = createRpcServer();
 const vault = new HybridVaultClient({ contractId: "C...", server, networkPassphrase });
@@ -116,38 +168,67 @@ const freighter = new FreighterWalletAdapter();
 const pubkey = await freighter.getPublicKey();
 ```
 
+---
+
 ## CLI
+
+The `latticekeep` CLI provides offline key management and signing:
 
 ```bash
 # Generate Ed25519 keypair
 latticekeep keygen --kind ed25519
 
 # Generate ML-DSA-65 keypair and save encrypted keystore
-LATTICEKEEP_KEYSTORE_PASSWORD=mypass latticekeep keygen --kind mldsa65 --out key.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD
+LATTICEKEEP_KEYSTORE_PASSWORD=mypass latticekeep keygen \
+  --kind mldsa65 --out key.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD
 
 # Inspect keystore (no secrets printed)
 latticekeep inspect-key --file key.json
 
 # Sign a 32-byte payload offline
-LATTICEKEEP_KEYSTORE_PASSWORD=mypass latticekeep sign-payload --file key.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD --payload-hex 0000...0001
+LATTICEKEEP_KEYSTORE_PASSWORD=mypass latticekeep sign-payload \
+  --file key.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD \
+  --payload-hex 0000...0001
 
-# Query vault config
+# Query vault config from Soroban RPC
 latticekeep vault-info --vault C...
 
-# Fund Testnet account
+# Fund Testnet account via Friendbot
 latticekeep fund-testnet --account G...
 ```
+
+| Command | Description |
+|---------|------------|
+| `keygen --kind ed25519\|mldsa44\|mldsa65\|mldsa87` | Generate keypair, optionally write encrypted keystore |
+| `sign-payload --file <keystore> --payload-hex <hex>` | Sign 32-byte hash offline with keystore key |
+| `inspect-key --file <keystore>` | Print public key info (no secrets) |
+| `vault-info --vault <C...>` | Query vault config and signers from RPC |
+| `fund-testnet --account <G...>` | Fund a Testnet account via Friendbot |
+
+---
 
 ## Environment Variables
 
 | Variable | Default | Purpose |
-| --- | --- | --- |
+|----------|---------|---------|
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint |
 | `STELLAR_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | Network passphrase |
 | `STELLAR_FRIENDBOT_URL` | `https://friendbot.stellar.org` | Testnet faucet |
 | `LATTICEKEEP_VERIFIER_ID` | — | Deployed mldsa-verifier contract ID |
 | `LATTICEKEEP_VAULT_ID` | — | Deployed hybrid-vault contract ID |
 | `LATTICEKEEP_KEYSTORE_PASSWORD` | — | Keystore passphrase (never hardcoded) |
+
+## Test & Build
+
+```bash
+npm run typecheck   # TypeScript strict checking
+npm run lint        # ESLint
+npm test            # 127 tests (Vitest) — keygen, XDR, signing, auth V1/V2, vectors
+npm run build       # tsup production build
+npm run docs:build  # TypeDoc API reference → docs-site/
+```
+
+Test vector parity: ML-DSA test vectors match the Rust contract vectors in `latticekeep-contracts/vectors/`.
 
 ## Project Structure
 
@@ -159,7 +240,7 @@ src/
 ├── types.ts           # All TypeScript interfaces and enums
 ├── crypto/            # ML-DSA, Ed25519, encrypted keystore
 ├── xdr/               # Soroban XDR codecs for verifier + vault
-├── auth/              # Soroban auth preimage, hybrid signer, AuthEntry builder
+├── auth/              # Soroban auth preimage V1/V2, hybrid signer, AuthEntry builder
 ├── rpc/               # RPC client, Friendbot, two-pass simulator
 ├── contracts/         # Typed MlDsaVerifierClient, HybridVaultClient
 ├── wallets/           # Ed25519WalletAdapter, Keypair, Freighter
