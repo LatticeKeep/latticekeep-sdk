@@ -21,6 +21,7 @@ export interface Ed25519SignAuthParams {
   nonce: bigint;
   signatureExpirationLedger: number;
   invocation: xdr.SorobanAuthorizedInvocation;
+  address?: string;
 }
 
 export function signAuthEntryWithEd25519(
@@ -31,6 +32,7 @@ export function signAuthEntryWithEd25519(
     nonce: params.nonce,
     signatureExpirationLedger: params.signatureExpirationLedger,
     invocation: params.invocation,
+    address: params.address,
   });
 
   const sig = signEd25519(params.keypair, payload32);
@@ -48,6 +50,7 @@ export interface MlDsaSignAuthParams {
   signatureExpirationLedger: number;
   invocation: xdr.SorobanAuthorizedInvocation;
   context?: string;
+  address?: string;
 }
 
 export function signAuthEntryWithMlDsa(
@@ -58,6 +61,7 @@ export function signAuthEntryWithMlDsa(
     nonce: params.nonce,
     signatureExpirationLedger: params.signatureExpirationLedger,
     invocation: params.invocation,
+    address: params.address,
   });
 
   const ctx = params.context ?? DEFAULT_VERIFIER_CONTEXT;
@@ -84,14 +88,17 @@ export function assembleHybridAuthEntry(
 ): xdr.SorobanAuthorizationEntry {
   const sortedSigsScVal = encodeHybridSignatures(params.signatures);
 
-  const credentials = xdr.SorobanCredentials.sorobanCredentialsAddress(
-    new xdr.SorobanAddressCredentials({
-      address: new Address(params.vaultAddress).toScAddress(),
-      nonce: xdr.Int64.fromString(params.nonce.toString()),
-      signatureExpirationLedger: params.signatureExpirationLedger,
-      signature: sortedSigsScVal,
-    }),
-  );
+  const addrCreds = new xdr.SorobanAddressCredentials({
+    address: new Address(params.vaultAddress).toScAddress(),
+    nonce: xdr.Int64.fromString(params.nonce.toString()),
+    signatureExpirationLedger: params.signatureExpirationLedger,
+    signature: sortedSigsScVal,
+  });
+
+  // Use V2 credentials if available (Protocol 30+), fallback to V1
+  const credentials = typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function"
+    ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(addrCreds)
+    : xdr.SorobanCredentials.sorobanCredentialsAddress(addrCreds);
 
   return new xdr.SorobanAuthorizationEntry({
     credentials,

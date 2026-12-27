@@ -37,8 +37,14 @@ function makeDummyInvocation(): xdr.SorobanAuthorizedInvocation {
   });
 }
 
+function getAddrCreds(creds: xdr.SorobanCredentials) {
+  return creds.type === "sorobanCredentialsAddressV2"
+    ? (creds as unknown as { addressV2: xdr.SorobanAddressCredentials }).addressV2
+    : (creds as unknown as { address: xdr.SorobanAddressCredentials }).address;
+}
+
 describe("computeSorobanAuthPayloadHash", () => {
-  it("produces deterministic 32-byte hash", () => {
+  it("produces deterministic 32-byte hash (V1, no address)", () => {
     const invocation = makeDummyInvocation();
     const params = {
       networkPassphrase: Networks.TESTNET,
@@ -52,6 +58,55 @@ describe("computeSorobanAuthPayloadHash", () => {
 
     expect(hash1.length).toBe(32);
     expect(Buffer.from(hash1)).toEqual(Buffer.from(hash2));
+  });
+
+  it("V2 (with address) produces deterministic 32-byte hash", () => {
+    const invocation = makeDummyInvocation();
+    const addr = Keypair.random().publicKey();
+    const params = {
+      networkPassphrase: Networks.TESTNET,
+      nonce: 12345n,
+      signatureExpirationLedger: 1000,
+      invocation,
+      address: addr,
+    };
+
+    const hash1 = computeSorobanAuthPayloadHash(params);
+    const hash2 = computeSorobanAuthPayloadHash(params);
+
+    expect(hash1.length).toBe(32);
+    expect(Buffer.from(hash1)).toEqual(Buffer.from(hash2));
+  });
+
+  it("V1 and V2 produce different hashes for same params", () => {
+    const invocation = makeDummyInvocation();
+    const addr = Keypair.random().publicKey();
+    const base = {
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 1000,
+      invocation,
+    };
+
+    const v1Hash = computeSorobanAuthPayloadHash(base);
+    const v2Hash = computeSorobanAuthPayloadHash({ ...base, address: addr });
+
+    expect(Buffer.from(v1Hash)).not.toEqual(Buffer.from(v2Hash));
+  });
+
+  it("different addresses produce different V2 hashes", () => {
+    const invocation = makeDummyInvocation();
+    const base = {
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 1000,
+      invocation,
+    };
+
+    const hash1 = computeSorobanAuthPayloadHash({ ...base, address: Keypair.random().publicKey() });
+    const hash2 = computeSorobanAuthPayloadHash({ ...base, address: Keypair.random().publicKey() });
+
+    expect(Buffer.from(hash1)).not.toEqual(Buffer.from(hash2));
   });
 
   it("different nonces produce different hashes", () => {
@@ -110,7 +165,7 @@ describe("computeSorobanAuthPayloadHash", () => {
 });
 
 describe("signAuthEntryWithEd25519", () => {
-  it("produces valid Ed25519 signature over auth payload", () => {
+  it("produces valid Ed25519 signature over V1 auth payload", () => {
     const kp = generateEd25519Keypair();
     const invocation = makeDummyInvocation();
 
@@ -137,6 +192,41 @@ describe("signAuthEntryWithEd25519", () => {
     expect(verifyEd25519(result.signerId, payload32, result.sigData)).toBe(
       true,
     );
+  });
+
+  it("produces valid Ed25519 signature over V2 auth payload (with address)", () => {
+    const kp = generateEd25519Keypair();
+    const invocation = makeDummyInvocation();
+    const addr = Keypair.random().publicKey();
+
+    const result = signAuthEntryWithEd25519({
+      keypair: kp,
+      networkPassphrase: Networks.TESTNET,
+      nonce: 42n,
+      signatureExpirationLedger: 500,
+      invocation,
+      address: addr,
+    });
+
+    expect(result.sigData.length).toBe(64);
+
+    const v2Payload = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 42n,
+      signatureExpirationLedger: 500,
+      invocation,
+      address: addr,
+    });
+    expect(verifyEd25519(result.signerId, v2Payload, result.sigData)).toBe(true);
+
+    // V1 payload should NOT verify
+    const v1Payload = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 42n,
+      signatureExpirationLedger: 500,
+      invocation,
+    });
+    expect(verifyEd25519(result.signerId, v1Payload, result.sigData)).toBe(false);
   });
 });
 
@@ -172,6 +262,46 @@ describe("signAuthEntryWithMlDsa", () => {
     expect(
       verifyMlDsa("ML-DSA-65", kp.publicKey, payload32, decoded.signature),
     ).toBe(true);
+  });
+
+  it("produces valid ML-DSA-65 signature over V2 auth payload (with address)", () => {
+    const kp = generateMlDsaKeypair("ML-DSA-65");
+    const invocation = makeDummyInvocation();
+    const addr = Keypair.random().publicKey();
+
+    const result = signAuthEntryWithMlDsa({
+      level: "ML-DSA-65",
+      secretKey: kp.secretKey,
+      publicKey: kp.publicKey,
+      networkPassphrase: Networks.TESTNET,
+      nonce: 99n,
+      signatureExpirationLedger: 750,
+      invocation,
+      address: addr,
+    });
+
+    const decoded = decodeMlDsaSignatureData(result.sigData);
+    const v2Payload = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 99n,
+      signatureExpirationLedger: 750,
+      invocation,
+      address: addr,
+    });
+    expect(
+      verifyMlDsa("ML-DSA-65", kp.publicKey, v2Payload, decoded.signature),
+    ).toBe(true);
+
+    // V1 payload should NOT verify
+    const v1Payload = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 99n,
+      signatureExpirationLedger: 750,
+      invocation,
+    });
+    expect(
+      verifyMlDsa("ML-DSA-65", kp.publicKey, v1Payload, decoded.signature),
+    ).toBe(false);
   });
 
   it("uses custom context when provided", () => {
@@ -249,12 +379,40 @@ describe("assembleHybridAuthEntry", () => {
     expect(xdrBytes.length).toBeGreaterThan(0);
 
     const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(xdrBytes);
-    const creds = roundtrip.credentials.address;
+    const creds = getAddrCreds(roundtrip.credentials);
     expect(creds.signatureExpirationLedger).toBe(200);
 
     const sigVec = creds.signature.vec;
     expect(sigVec).toBeTruthy();
     expect(sigVec.length).toBe(2);
+  });
+
+  it("produces V2 credentials when available", () => {
+    const edKp = generateEd25519Keypair();
+    const invocation = makeDummyInvocation();
+    const edSig = signAuthEntryWithEd25519({
+      keypair: edKp,
+      networkPassphrase: Networks.TESTNET,
+      nonce: 10n,
+      signatureExpirationLedger: 200,
+      invocation,
+    });
+
+    const authEntry = assembleHybridAuthEntry({
+      rootInvocation: invocation,
+      vaultAddress: Keypair.random().publicKey(),
+      nonce: 10n,
+      signatureExpirationLedger: 200,
+      signatures: [edSig],
+    });
+
+    const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(authEntry.toXDR());
+    const hasV2 = typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function";
+    if (hasV2) {
+      expect(roundtrip.credentials.type).toBe("sorobanCredentialsAddressV2");
+    } else {
+      expect(roundtrip.credentials.type).toBe("sorobanCredentialsAddress");
+    }
   });
 
   it("throws on duplicate signer_id", () => {
@@ -373,7 +531,7 @@ describe("signer_id ascending sort invariant", () => {
     expect(xdrBytes.length).toBeGreaterThan(0);
 
     const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(xdrBytes);
-    const creds = roundtrip.credentials.address;
+    const creds = getAddrCreds(roundtrip.credentials);
     const vec = creds.signature.vec;
     expect(vec.length).toBe(3);
 

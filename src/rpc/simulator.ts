@@ -65,8 +65,55 @@ function parseSimulationError(
 
 function isAddressCredentials(
   creds: xdr.SorobanCredentials,
-): creds is xdr.SorobanCredentialsAddress {
-  return creds.type === "sorobanCredentialsAddress";
+): boolean {
+  return creds.type === "sorobanCredentialsAddress" ||
+    creds.type === "sorobanCredentialsAddressV2";
+}
+
+function getAddressCreds(creds: unknown): {
+  address: xdr.ScAddress;
+  nonce: bigint;
+} | null {
+  const c = creds as Record<string, unknown>;
+
+  // Try V1 method accessor
+  if (typeof (c as { address?: () => unknown }).address === "function") {
+    const v1 = (c as { address(): Record<string, unknown> }).address();
+    const addr = typeof v1.address === "function"
+      ? (v1 as { address(): xdr.ScAddress }).address()
+      : v1.address as xdr.ScAddress;
+    const nonceVal = typeof v1.nonce === "function"
+      ? (v1 as { nonce(): bigint | xdr.Int64 }).nonce()
+      : v1.nonce;
+    const nonce = typeof nonceVal === "bigint" ? nonceVal : BigInt(String(nonceVal));
+    return { address: addr, nonce };
+  }
+
+  // Try V2 method accessor
+  if (typeof (c as { addressV2?: () => unknown }).addressV2 === "function") {
+    const v2 = (c as { addressV2(): Record<string, unknown> }).addressV2();
+    const addr = typeof v2.address === "function"
+      ? (v2 as { address(): xdr.ScAddress }).address()
+      : v2.address as xdr.ScAddress;
+    const nonceVal = typeof v2.nonce === "function"
+      ? (v2 as { nonce(): bigint | xdr.Int64 }).nonce()
+      : v2.nonce;
+    const nonce = typeof nonceVal === "bigint" ? nonceVal : BigInt(String(nonceVal));
+    return { address: addr, nonce };
+  }
+
+  // Try plain property access (parsed from RPC JSON)
+  const v1Prop = (c as Record<string, Record<string, unknown>>).address;
+  const v2Prop = (c as Record<string, Record<string, unknown>>).addressV2;
+  const addrCreds = v2Prop ?? v1Prop;
+  if (addrCreds && addrCreds.address !== undefined) {
+    const addr = addrCreds.address as xdr.ScAddress;
+    const nonceVal = addrCreds.nonce;
+    const nonce = typeof nonceVal === "bigint" ? nonceVal : BigInt(String(nonceVal));
+    return { address: addr, nonce };
+  }
+
+  return null;
 }
 
 export async function simulateHybridTransaction(
@@ -124,18 +171,19 @@ export async function simulateHybridTransaction(
       continue;
     }
 
-    const addrCreds = creds.address;
-    const entryAddress = Address.fromScAddress(addrCreds.address);
+    const addrCredsAccessor = getAddressCreds(creds);
+    if (!addrCredsAccessor) {
+      authEntries.push(entry);
+      continue;
+    }
+
+    const entryAddress = Address.fromScAddress(addrCredsAccessor.address);
     if (entryAddress.toString() !== vaultAddress) {
       authEntries.push(entry);
       continue;
     }
 
-    const nonceVal = addrCreds.nonce;
-    const nonce =
-      typeof nonceVal === "bigint"
-        ? nonceVal
-        : BigInt(String(nonceVal));
+    const nonce = addrCredsAccessor.nonce;
 
     const dummySigs = signatures ?? createDummyHybridSignatures(signerDescriptors);
 
@@ -156,12 +204,15 @@ export async function simulateHybridTransaction(
   });
   builder2.addOperation(operation);
   builder2.setTimeout(300);
-  const pass2Tx = builder2.build();
-
   const sorobanData = pass1Response.transactionData;
   if (sorobanData) {
-    (pass2Tx as unknown as { setSorobanData(d: unknown): void }).setSorobanData(sorobanData);
+    const asBuildable = sorobanData as unknown as { build?(): xdr.SorobanTransactionData };
+    const dataXdr = typeof asBuildable.build === "function"
+      ? asBuildable.build()
+      : sorobanData as unknown as xdr.SorobanTransactionData;
+    builder2.setSorobanData(dataXdr);
   }
+  const pass2Tx = builder2.build();
 
   const pass2Response = await server.simulateTransaction(pass2Tx);
 
