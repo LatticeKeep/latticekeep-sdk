@@ -1,7 +1,5 @@
 # @latticekeep/sdk
 
-> **TESTNET ONLY | UNAUDITED | NO REAL FUNDS**
-
 [![CI](https://github.com/LatticeKeep/latticekeep-sdk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LatticeKeep/latticekeep-sdk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -249,12 +247,7 @@ src/
 
 ## Security
 
-See [SECURITY.md](SECURITY.md). Key points:
-
-- **Unaudited** — do not use with real funds
-- **`@noble/post-quantum`** — JavaScript ML-DSA, not constant-time, not independently audited
-- **No HSM support** — keys are in-process; encrypted keystore protects at rest only
-- **Testnet default** — Mainnet operations are refused unless explicitly opted in
+See [SECURITY.md](SECURITY.md) for the security policy, threat model, and vulnerability reporting.
 
 ## Contributing
 

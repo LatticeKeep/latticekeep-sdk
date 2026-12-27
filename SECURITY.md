@@ -1,8 +1,8 @@
 # Security Policy — @latticekeep/sdk
 
-## Status: Testnet Only / Unaudited (v0.1)
+## Status
 
-This SDK, its cryptographic dependencies, and the companion Soroban smart contracts (`latticekeep-contracts`) are **unaudited** and intended for **Stellar Testnet use only**. Do not use this software with real funds.
+This SDK and the companion Soroban smart contracts (`latticekeep-contracts`) are currently deployed on the Stellar Testnet (Protocol 30 / CAP-87). Neither has undergone a third-party security audit.
 
 ## Cryptographic Dependencies
 
