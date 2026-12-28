@@ -5,7 +5,7 @@
 
 TypeScript SDK and CLI for **LatticeKeep** — hybrid post-quantum smart accounts on Stellar Protocol 30 (CAP-87). Implements ML-DSA (FIPS 204) signature creation, Soroban XDR encoding, two-pass resource simulation with Protocol 30 V1/V2 credentials, and typed contract clients for `mldsa-verifier` and `hybrid-vault`.
 
-**[Live App](https://latticekeep-app-gamma.vercel.app)** · **[Docs Portal](https://latticekeep.github.io/)** · **[SDK API Reference](https://latticekeep.github.io/latticekeep-sdk/)** · **[Contracts Repo](https://github.com/LatticeKeep/latticekeep-contracts)** · **[App Repo](https://github.com/LatticeKeep/latticekeep-app)**
+**[Live App](https://latticekeep-app-gamma.vercel.app)** · **[Docs Portal](https://latticekeep-docs.vercel.app)** · **[SDK API Reference](https://latticekeep-docs.vercel.app/api/)** · **[Contracts Repo](https://github.com/LatticeKeep/latticekeep-contracts)** · **[App Repo](https://github.com/LatticeKeep/latticekeep-app)**
 
 ---
 
@@ -252,6 +252,12 @@ See [SECURITY.md](SECURITY.md) for the security policy, threat model, and vulner
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Maintainer & Contact
+
+- **Maintainer:** [@Mayorjeff](https://github.com/Mayorjeff)
+- **Issues & Discussions:** [GitHub Issues](https://github.com/LatticeKeep/latticekeep-sdk/issues)
+- **Security Reports:** [Private Vulnerability Reporting](https://github.com/LatticeKeep/latticekeep-sdk/security/advisories/new) — see [SECURITY.md](SECURITY.md)
 
 ## License
 

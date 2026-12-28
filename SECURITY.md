@@ -28,8 +28,10 @@ Ed25519 operations use `@stellar/stellar-sdk`'s built-in `Keypair` class, which 
 
 If you discover a security vulnerability in this SDK or its smart contracts, please report it privately:
 
-- Email: security@latticekeep.org (or open a GitHub Security Advisory on this repository)
+- Use [GitHub Private Vulnerability Reporting](https://github.com/LatticeKeep/latticekeep-sdk/security/advisories/new) to file a confidential advisory.
 - Do **not** open a public issue for security vulnerabilities.
+
+**Maintainer:** [@Mayorjeff](https://github.com/Mayorjeff)
 
 We will acknowledge receipt within 48 hours and aim to publish a fix within 7 days for critical issues.
 
