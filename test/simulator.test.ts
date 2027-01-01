@@ -7,6 +7,7 @@ import {
   Networks,
   Operation,
   SorobanDataBuilder,
+  scValToNative,
 } from "@stellar/stellar-sdk";
 import type { rpc } from "@stellar/stellar-sdk";
 import {
@@ -745,88 +746,122 @@ describe("simulateHybridTransaction", () => {
       expect(result.metrics.minResourceFeeStroops).toBe(BigInt("123456"));
     });
 
-    it("inclusion fee is extracted from the assembled transaction", async () => {
+    it("fee breakdown: independently expected values with known inputs", async () => {
+      // Known inputs: inputFee = 10_000_000, resourceFee = 50_000
+      // assembleTransaction confirmed behavior: total = inputFee + resourceFee
+      const inputFee = "10000000";
+      const resourceFee = "50000";
+      const expectedResourceFee = 50_000n;
+      const expectedInclusionFee = 10_000_000n;
+      const expectedTotalFee = 10_050_000n;
+
       const vaultAddr = makeVaultAddress();
       const server = createMockServer({
         pass1Auth: [makeVaultAuthEntry(vaultAddr)],
-        minResourceFee: "50000",
+        minResourceFee: resourceFee,
       });
 
       const result = await simulateHybridTransaction(
-        baseParams(server, vaultAddr, { fee: "10000000" }),
+        baseParams(server, vaultAddr, { fee: inputFee }),
       );
-      // assembleTransaction sets tx.fee = inclusionFee + resourceFee
-      // The inclusion fee is the total minus the resource fee
-      expect(result.metrics.inclusionFeeStroops).toBe(
-        result.metrics.totalFeeStroops - result.metrics.minResourceFeeStroops,
-      );
-      expect(result.metrics.inclusionFeeStroops).toBeGreaterThan(BigInt(0));
-    });
 
-    it("total fee equals inclusion fee plus resource fee", async () => {
-      const vaultAddr = makeVaultAddress();
-      const server = createMockServer({
-        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
-        minResourceFee: "50000",
-      });
-
-      const result = await simulateHybridTransaction(
-        baseParams(server, vaultAddr, { fee: "10000000" }),
-      );
-      expect(result.metrics.totalFeeStroops).toBe(
-        result.metrics.inclusionFeeStroops +
-          result.metrics.minResourceFeeStroops,
-      );
-    });
-
-    it("no double-counting: total fee matches assembled tx.fee", async () => {
-      const vaultAddr = makeVaultAddress();
-      const server = createMockServer({
-        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
-        minResourceFee: "75000",
-      });
-
-      const result = await simulateHybridTransaction(
-        baseParams(server, vaultAddr, { fee: "5000000" }),
-      );
+      expect(result.metrics.minResourceFeeStroops).toBe(expectedResourceFee);
+      expect(result.metrics.inclusionFeeStroops).toBe(expectedInclusionFee);
+      expect(result.metrics.totalFeeStroops).toBe(expectedTotalFee);
       expect(result.metrics.totalFeeStroops).toBe(
         BigInt(result.transaction.fee),
       );
     });
 
-    it("large fee values within uint32 range remain exact", async () => {
+    it("fee breakdown: different input values produce correct independent totals", async () => {
+      // Second independent test: inputFee = 5_000_000, resourceFee = 75_000
+      const inputFee = "5000000";
+      const resourceFee = "75000";
+      const expectedResourceFee = 75_000n;
+      const expectedInclusionFee = 5_000_000n;
+      const expectedTotalFee = 5_075_000n;
+
       const vaultAddr = makeVaultAddress();
-      // Resource fee near uint32 max (fee field is uint32 in XDR)
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        minResourceFee: resourceFee,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { fee: inputFee }),
+      );
+
+      expect(result.metrics.minResourceFeeStroops).toBe(expectedResourceFee);
+      expect(result.metrics.inclusionFeeStroops).toBe(expectedInclusionFee);
+      expect(result.metrics.totalFeeStroops).toBe(expectedTotalFee);
+      expect(result.metrics.totalFeeStroops).toBe(
+        BigInt(result.transaction.fee),
+      );
+    });
+
+    it("no double-counting: total fee matches assembled tx.fee exactly", async () => {
+      const inputFee = "2000000";
+      const resourceFee = "123456";
+      const expectedTotal = 2_123_456n;
+
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        minResourceFee: resourceFee,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { fee: inputFee }),
+      );
+
+      expect(result.metrics.totalFeeStroops).toBe(expectedTotal);
+      expect(result.metrics.totalFeeStroops).toBe(
+        BigInt(result.transaction.fee),
+      );
+      expect(
+        result.metrics.inclusionFeeStroops +
+          result.metrics.minResourceFeeStroops,
+      ).toBe(expectedTotal);
+    });
+
+    it("large fee values within uint32 range remain exact using bigint", async () => {
+      const inputFee = "100";
       const largeFee = "4000000000";
+      const expectedResourceFee = 4_000_000_000n;
+      const expectedInclusionFee = 100n;
+      const expectedTotalFee = 4_000_000_100n;
+
+      const vaultAddr = makeVaultAddress();
       const server = createMockServer({
         pass1Auth: [makeVaultAuthEntry(vaultAddr)],
         minResourceFee: largeFee,
       });
 
       const result = await simulateHybridTransaction(
-        baseParams(server, vaultAddr, { fee: "100" }),
+        baseParams(server, vaultAddr, { fee: inputFee }),
       );
-      expect(result.metrics.minResourceFeeStroops).toBe(BigInt(largeFee));
-      expect(result.metrics.totalFeeStroops).toBeGreaterThanOrEqual(
-        result.metrics.minResourceFeeStroops,
-      );
-      // Verify bigint arithmetic is exact
+
+      expect(result.metrics.minResourceFeeStroops).toBe(expectedResourceFee);
+      expect(result.metrics.inclusionFeeStroops).toBe(expectedInclusionFee);
+      expect(result.metrics.totalFeeStroops).toBe(expectedTotalFee);
       expect(result.metrics.totalFeeStroops).toBe(
-        result.metrics.inclusionFeeStroops +
-          result.metrics.minResourceFeeStroops,
+        BigInt(result.transaction.fee),
       );
     });
 
-    it("deprecated estimatedFeeStroops equals minResourceFeeStroops", async () => {
+    it("deprecated estimatedFeeStroops is exactly minResourceFeeStroops", async () => {
+      const resourceFee = "99999";
       const vaultAddr = makeVaultAddress();
       const server = createMockServer({
         pass1Auth: [makeVaultAuthEntry(vaultAddr)],
-        minResourceFee: "99999",
+        minResourceFee: resourceFee,
       });
 
       const result = await simulateHybridTransaction(
         baseParams(server, vaultAddr),
       );
+
+      expect(result.metrics.estimatedFeeStroops).toBe(99_999n);
       expect(result.metrics.estimatedFeeStroops).toBe(
         result.metrics.minResourceFeeStroops,
       );
@@ -1671,7 +1706,7 @@ describe("simulateHybridTransaction", () => {
       expect(secondCall[2]).toBe("record");
     });
 
-    it("mutated signature is locally invalid and rejected by enforcing mock", async () => {
+    it("mutated Ed25519 signature reaches pass-2 XDR and is rejected by cryptographic verification", async () => {
       const vaultAddr = makeVaultAddress();
       const invocation = makeRootInvocation(vaultAddr);
       const sigs = makeGenuineSignatures({
@@ -1686,16 +1721,14 @@ describe("simulateHybridTransaction", () => {
       expect(verifyEd25519(edPub, sigs.payloadHash, sigs.edSig.sigData)).toBe(
         true,
       );
-      const decoded = decodeMlDsaSignatureData(sigs.mldsaSig.sigData);
+      const decodedMlDsa = decodeMlDsaSignatureData(sigs.mldsaSig.sigData);
       expect(
         verifyMlDsa(
           "ML-DSA-65",
-          decoded.publicKey,
+          decodedMlDsa.publicKey,
           sigs.payloadHash,
-          decoded.signature,
-          {
-            context: DEFAULT_VERIFIER_CONTEXT,
-          },
+          decodedMlDsa.signature,
+          { context: DEFAULT_VERIFIER_CONTEXT },
         ),
       ).toBe(true);
 
@@ -1711,7 +1744,8 @@ describe("simulateHybridTransaction", () => {
         sigs.mldsaSig,
       ];
 
-      // Mock that inspects the pass-2 auth data and rejects invalid sigs
+      // Inspecting mock that extracts and cryptographically verifies
+      // the actual signature data from the pass-2 XDR auth entries.
       let callCount = 0;
       const inspectingServer = {
         simulateTransaction: vi.fn(
@@ -1723,7 +1757,12 @@ describe("simulateHybridTransaction", () => {
                 _parsed: true,
                 latestLedger: 500,
                 minResourceFee: "50000",
-                transactionData: makeSorobanTransactionData(1000, 2000, 3000),
+                transactionData: makeSorobanTransactionData(
+                  1000,
+                  2000,
+                  3000,
+                  50000,
+                ),
                 result: {
                   auth: [makeVaultAuthEntry(vaultAddr)],
                   retval: xdr.ScVal.scvVoid(),
@@ -1733,10 +1772,9 @@ describe("simulateHybridTransaction", () => {
               };
             }
 
-            // Pass 2: verify enforcing mode is selected
+            // --- Pass 2: extract and verify actual XDR signature data ---
             expect(authMode).toBe("enforce");
 
-            // Inspect the auth entries in the transaction
             const txObj = tx as {
               operations: Array<{
                 auth: xdr.SorobanAuthorizationEntry[];
@@ -1745,13 +1783,101 @@ describe("simulateHybridTransaction", () => {
             const authEntries = txObj.operations[0]!.auth;
             expect(authEntries.length).toBeGreaterThan(0);
 
-            // Reject because the signature is cryptographically invalid
+            // Find the vault auth entry with address credentials
+            const vaultEntry = authEntries.find((e) => {
+              const ct = e.credentials.type;
+              return (
+                ct === "sorobanCredentialsAddress" ||
+                ct === "sorobanCredentialsAddressV2"
+              );
+            });
+            expect(vaultEntry).toBeDefined();
+
+            // Extract the signature ScVal from the credentials
+            const creds = vaultEntry!.credentials;
+            const addrCreds =
+              (creds as Record<string, unknown>).addressV2 ??
+              (creds as Record<string, unknown>).address;
+            expect(addrCreds).toBeDefined();
+            const sigScVal = (addrCreds as { signature: xdr.ScVal }).signature;
+            expect(sigScVal.type).toBe("scvVec");
+
+            // Decode the signature vec using scValToNative
+            const sigVec = scValToNative(sigScVal) as Array<{
+              sig_data: Buffer;
+              signer_id: Buffer;
+            }>;
+            expect(sigVec.length).toBe(2);
+
+            // The signer entries are sorted by signer_id. Identify each
+            // by matching against the known Ed25519 and ML-DSA signer IDs.
+            const edSignerId = Buffer.from(sigs.edSig.signerId);
+            const mldsaSignerId = Buffer.from(sigs.mldsaSig.signerId);
+
+            const extractedEdEntry = sigVec.find(
+              (s) => Buffer.from(s.signer_id).compare(edSignerId) === 0,
+            );
+            const extractedMlDsaEntry = sigVec.find(
+              (s) => Buffer.from(s.signer_id).compare(mldsaSignerId) === 0,
+            );
+
+            expect(extractedEdEntry).toBeDefined();
+            expect(extractedMlDsaEntry).toBeDefined();
+
+            // Verify the Ed25519 signature bytes are the MUTATED bytes
+            const extractedEdSig = Uint8Array.from(extractedEdEntry!.sig_data);
+            expect(extractedEdSig.length).toBe(ED25519_SIG_LENGTH);
+            expect(
+              Buffer.from(extractedEdSig).compare(
+                Buffer.from(mutatedEdSigData),
+              ),
+            ).toBe(0);
+            // Confirm it is NOT the original valid signature
+            expect(
+              Buffer.from(extractedEdSig).compare(
+                Buffer.from(sigs.edSig.sigData),
+              ),
+            ).not.toBe(0);
+
+            // Verify the ML-DSA sigData bytes match the genuine ones
+            const extractedMlDsaSigData = Uint8Array.from(
+              extractedMlDsaEntry!.sig_data,
+            );
+            expect(
+              Buffer.from(extractedMlDsaSigData).compare(
+                Buffer.from(sigs.mldsaSig.sigData),
+              ),
+            ).toBe(0);
+
+            // Cryptographically verify: Ed25519 must FAIL
+            const edVerified = verifyEd25519(
+              edPub,
+              sigs.payloadHash,
+              extractedEdSig,
+            );
+            expect(edVerified).toBe(false);
+
+            // Cryptographically verify: ML-DSA must PASS
+            const decodedExtractedMlDsa = decodeMlDsaSignatureData(
+              extractedMlDsaSigData,
+            );
+            const mldsaVerified = verifyMlDsa(
+              "ML-DSA-65",
+              decodedExtractedMlDsa.publicKey,
+              sigs.payloadHash,
+              decodedExtractedMlDsa.signature,
+              { context: DEFAULT_VERIFIER_CONTEXT },
+            );
+            expect(mldsaVerified).toBe(true);
+
+            // Rejection is based on the actual cryptographic failure
             return {
               id: "2",
               _parsed: true,
               latestLedger: 500,
-              error:
-                "HostError: Error(Contract, #3) — authorization check failed: invalid Ed25519 signature",
+              error: edVerified
+                ? undefined
+                : "HostError: Error(Contract, #3) — authorization check failed: Ed25519 signature verification failed",
             } as unknown as rpc.Api.SimulateTransactionErrorResponse;
           },
         ),
@@ -1770,7 +1896,7 @@ describe("simulateHybridTransaction", () => {
         ),
       ).rejects.toThrow(SimulationError);
 
-      // Only 2 calls total — no fallback to recording mode
+      // Exactly 2 calls — no fallback to recording mode
       expect(inspectingServer.simulateTransaction).toHaveBeenCalledTimes(2);
       const secondCall = vi.mocked(inspectingServer.simulateTransaction).mock
         .calls[1]!;

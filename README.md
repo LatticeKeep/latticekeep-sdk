@@ -276,7 +276,7 @@ latticekeep fund-testnet --account G...
 ```bash
 npm run typecheck   # TypeScript strict checking
 npm run lint        # ESLint
-npm test            # 127 tests (Vitest) — keygen, XDR, signing, auth V1/V2, vectors
+npm test            # 213 tests (Vitest) — keygen, XDR, signing, auth V1/V2, vectors, simulator
 npm run build       # tsup production build
 npm run docs:build  # TypeDoc API reference → docs-site/
 ```
