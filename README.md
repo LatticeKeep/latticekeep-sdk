@@ -185,6 +185,12 @@ const validated = await simulateHybridTransaction({
 // validated.authChecksEnforced === true
 // validated.metrics — enforcing-mode measurements including __check_auth cost
 // validated.transaction — assembled transaction for fee-payer signing and submission
+
+// Fee breakdown (all values in stroops, using bigint for precision):
+// validated.metrics.minResourceFeeStroops — Soroban resource fee (CPU, I/O, events)
+// validated.metrics.inclusionFeeStroops   — network inclusion fee (base fee per op)
+// validated.metrics.totalFeeStroops       — sum of the above, matches assembled tx.fee
+// validated.metrics.estimatedFeeStroops   — DEPRECATED alias for minResourceFeeStroops
 ```
 
 ### SAC Transfer & Governance Signing

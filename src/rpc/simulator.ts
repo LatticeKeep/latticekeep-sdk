@@ -139,14 +139,31 @@ function extractMetrics(
     );
   }
 
-  const envelopeBytes = assembledTx.toEnvelope().toXDR().length;
+  const envelopeXdr = assembledTx.toEnvelope().toXDR();
+  const envelopeBytes = envelopeXdr.length;
+
+  let totalFeeStroops: bigint;
+  try {
+    totalFeeStroops = BigInt(assembledTx.fee);
+  } catch {
+    throw new SimulationError(
+      `Assembled transaction fee is malformed: ${String(assembledTx.fee)}`,
+    );
+  }
+
+  const inclusionFeeStroops =
+    totalFeeStroops > minResourceFeeStroops
+      ? totalFeeStroops - minResourceFeeStroops
+      : BigInt(0);
 
   return {
     cpuInstructions: resources.instructions,
     readBytes: resources.diskReadBytes,
     writeBytes: resources.writeBytes,
-    estimatedFeeStroops: minResourceFeeStroops,
     minResourceFeeStroops,
+    inclusionFeeStroops,
+    totalFeeStroops,
+    estimatedFeeStroops: minResourceFeeStroops,
     envelopeBytes,
     events: simResponse.events ?? [],
     parsedError: undefined,
