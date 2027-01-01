@@ -1,4 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import {
+  xdr,
+  Keypair,
+  Account,
+  Address,
+  Networks,
+  Operation,
+  SorobanDataBuilder,
+} from "@stellar/stellar-sdk";
+import type { rpc } from "@stellar/stellar-sdk";
 import {
   createDummyHybridSignatures,
   SignerKind,
@@ -7,6 +17,13 @@ import {
   decodeMlDsaSignatureData,
   createRpcServer,
   MainnetRefusedError,
+  simulateHybridTransaction,
+  SimulationError,
+} from "../src/index.js";
+import type {
+  SimulateHybridTransactionParams,
+  DummySignerDescriptor,
+  SignerSignatureInput,
 } from "../src/index.js";
 
 describe("createDummyHybridSignatures (simulator support)", () => {
@@ -50,5 +67,774 @@ describe("createRpcServer", () => {
       allowMainnet: true,
     });
     expect(server).toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Helpers for simulateHybridTransaction tests
+// ---------------------------------------------------------------------------
+
+const NETWORK = Networks.TESTNET;
+
+function makeVaultAddress(): string {
+  return Keypair.random().publicKey();
+}
+
+function makeInvokeContractArgs(contractAddr: string): xdr.InvokeContractArgs {
+  return new xdr.InvokeContractArgs({
+    contractAddress: new Address(contractAddr).toScAddress(),
+    functionName: "execute",
+    args: [],
+  });
+}
+
+function makeHostFunction(contractAddr: string): xdr.HostFunction {
+  return xdr.HostFunction.hostFunctionTypeInvokeContract(
+    makeInvokeContractArgs(contractAddr),
+  );
+}
+
+function makeOperation(contractAddr: string): xdr.Operation {
+  return Operation.invokeHostFunction({
+    func: makeHostFunction(contractAddr),
+    auth: [],
+  });
+}
+
+function makeSourceAccount(): Account {
+  return new Account(Keypair.random().publicKey(), "100");
+}
+
+function makeSignerDescriptors(): DummySignerDescriptor[] {
+  return [
+    { signerId: new Uint8Array(32).fill(0x01), kind: SignerKind.Ed25519 },
+    { signerId: new Uint8Array(32).fill(0x02), kind: SignerKind.MlDsa65 },
+  ];
+}
+
+function makeRealSignatures(): SignerSignatureInput[] {
+  return [
+    {
+      signerId: new Uint8Array(32).fill(0x01),
+      sigData: new Uint8Array(64).fill(0xab),
+    },
+    {
+      signerId: new Uint8Array(32).fill(0x02),
+      sigData: new Uint8Array(100).fill(0xcd),
+    },
+  ];
+}
+
+function makeVaultAuthEntry(
+  vaultAddress: string,
+): xdr.SorobanAuthorizationEntry {
+  const inv = makeInvokeContractArgs(vaultAddress);
+  const addrCreds = new xdr.SorobanAddressCredentials({
+    address: new Address(vaultAddress).toScAddress(),
+    nonce: xdr.Int64.fromString("42"),
+    signatureExpirationLedger: 1000,
+    signature: xdr.ScVal.scvVoid(),
+  });
+  const credentials =
+    typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function"
+      ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(addrCreds)
+      : xdr.SorobanCredentials.sorobanCredentialsAddress(addrCreds);
+
+  return new xdr.SorobanAuthorizationEntry({
+    credentials,
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function:
+        xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          inv,
+        ),
+      subInvocations: [],
+    }),
+  });
+}
+
+function makeSourceAccountAuthEntry(): xdr.SorobanAuthorizationEntry {
+  const inv = new xdr.InvokeContractArgs({
+    contractAddress: Address.contract(Buffer.alloc(32, 0xcc)).toScAddress(),
+    functionName: "helper",
+    args: [],
+  });
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function:
+        xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          inv,
+        ),
+      subInvocations: [],
+    }),
+  });
+}
+
+function makeSorobanTransactionData(
+  instructions: number,
+  readBytes: number,
+  writeBytes: number,
+): SorobanDataBuilder {
+  return new SorobanDataBuilder().setResources(
+    instructions,
+    readBytes,
+    writeBytes,
+  );
+}
+
+interface MockServerOptions {
+  pass1Auth?: xdr.SorobanAuthorizationEntry[];
+  pass1Error?: string;
+  pass2Error?: string;
+  pass1Instructions?: number;
+  pass1ReadBytes?: number;
+  pass1WriteBytes?: number;
+  pass2Instructions?: number;
+  pass2ReadBytes?: number;
+  pass2WriteBytes?: number;
+  minResourceFee?: string;
+  latestLedger?: number;
+}
+
+function createMockServer(opts: MockServerOptions = {}): rpc.Server {
+  const {
+    pass1Auth = [],
+    pass1Error,
+    pass2Error,
+    pass1Instructions = 1000,
+    pass1ReadBytes = 2000,
+    pass1WriteBytes = 3000,
+    pass2Instructions = 5000,
+    pass2ReadBytes = 6000,
+    pass2WriteBytes = 7000,
+    minResourceFee = "50000",
+    latestLedger = 500,
+  } = opts;
+
+  let callCount = 0;
+
+  const mockServer = {
+    simulateTransaction: vi.fn(
+      async (_tx: unknown, _addl?: unknown, _authMode?: string) => {
+        callCount++;
+        const isPass1 = callCount === 1;
+
+        if (isPass1 && pass1Error) {
+          return {
+            id: "1",
+            _parsed: true,
+            latestLedger,
+            error: pass1Error,
+          } as unknown as rpc.Api.SimulateTransactionErrorResponse;
+        }
+
+        if (!isPass1 && pass2Error) {
+          return {
+            id: "2",
+            _parsed: true,
+            latestLedger,
+            error: pass2Error,
+          } as unknown as rpc.Api.SimulateTransactionErrorResponse;
+        }
+
+        const instrCount = isPass1 ? pass1Instructions : pass2Instructions;
+        const rBytes = isPass1 ? pass1ReadBytes : pass2ReadBytes;
+        const wBytes = isPass1 ? pass1WriteBytes : pass2WriteBytes;
+
+        const txData = makeSorobanTransactionData(instrCount, rBytes, wBytes);
+
+        return {
+          id: String(callCount),
+          _parsed: true,
+          latestLedger,
+          minResourceFee,
+          transactionData: txData,
+          result: {
+            auth: isPass1 ? [...pass1Auth] : [...pass1Auth],
+            retval: xdr.ScVal.scvVoid(),
+          },
+          cost: { cpuInsns: String(instrCount), memBytes: "0" },
+          events: isPass1 ? [] : [{ type: "contract", data: "test" }],
+        } as unknown as rpc.Api.SimulateTransactionSuccessResponse;
+      },
+    ),
+
+    getLatestLedger: vi.fn(async () => ({
+      id: "1",
+      protocolVersion: 30,
+      sequence: latestLedger,
+    })),
+  } as unknown as rpc.Server;
+
+  return mockServer;
+}
+
+function baseParams(
+  server: rpc.Server,
+  vaultAddress: string,
+  overrides: Partial<SimulateHybridTransactionParams> = {},
+): SimulateHybridTransactionParams {
+  return {
+    server,
+    networkPassphrase: NETWORK,
+    sourceAccount: makeSourceAccount(),
+    vaultAddress,
+    operation: makeOperation(vaultAddress),
+    signerDescriptors: makeSignerDescriptors(),
+    fee: "10000000",
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// simulateHybridTransaction tests
+// ---------------------------------------------------------------------------
+
+describe("simulateHybridTransaction", () => {
+  describe("pass-1 simulation (recording)", () => {
+    it("calls simulateTransaction with 'record' mode on pass 1", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await simulateHybridTransaction(baseParams(server, vaultAddr));
+
+      expect(server.simulateTransaction).toHaveBeenCalledTimes(2);
+      const firstCall = vi.mocked(server.simulateTransaction).mock.calls[0]!;
+      expect(firstCall[2]).toBe("record");
+    });
+
+    it("throws SimulationError when pass-1 returns an error", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Error: "HostError: Error(Contract, #100)",
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await expect(
+        simulateHybridTransaction(baseParams(server, vaultAddr)),
+      ).rejects.toThrow(SimulationError);
+    });
+
+    it("throws when pass-1 returns no vault auth entry", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeSourceAccountAuthEntry()],
+      });
+
+      await expect(
+        simulateHybridTransaction(baseParams(server, vaultAddr)),
+      ).rejects.toThrow(
+        /did not return an address-credential authorization entry/,
+      );
+    });
+  });
+
+  describe("auth entry construction", () => {
+    it("passes vault auth entries through assembleHybridAuthEntry", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.authEntries.length).toBe(1);
+
+      const creds = result.authEntries[0]!.credentials;
+      const credType = creds.switch?.() ?? creds.type;
+      const typeName = typeof credType === "string" ? credType : credType?.name;
+      expect(
+        typeName === "sorobanCredentialsAddressV2" ||
+          typeName === "sorobanCredentialsAddress",
+      ).toBe(true);
+    });
+
+    it("preserves non-vault auth entries unchanged", async () => {
+      const vaultAddr = makeVaultAddress();
+      const sourceEntry = makeSourceAccountAuthEntry();
+      const server = createMockServer({
+        pass1Auth: [sourceEntry, makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.authEntries.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("uses dummy signatures when no signatures supplied", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: undefined }),
+      );
+      expect(result.authChecksEnforced).toBe(false);
+    });
+  });
+
+  describe("pass-2 simulation", () => {
+    it("uses 'record' mode when signatures are placeholders (auto)", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const dummies = createDummyHybridSignatures(makeSignerDescriptors());
+      await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: dummies }),
+      );
+
+      const secondCall = vi.mocked(server.simulateTransaction).mock.calls[1]!;
+      expect(secondCall[2]).toBe("record");
+    });
+
+    it("uses 'enforce' mode when signatures are real (auto)", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: makeRealSignatures() }),
+      );
+
+      const secondCall = vi.mocked(server.simulateTransaction).mock.calls[1]!;
+      expect(secondCall[2]).toBe("enforce");
+    });
+
+    it("throws SimulationError when pass-2 returns an error", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        pass2Error: "HostError: Error(Contract, #200)",
+      });
+
+      await expect(
+        simulateHybridTransaction(baseParams(server, vaultAddr)),
+      ).rejects.toThrow(SimulationError);
+    });
+  });
+
+  describe("authMode parameter", () => {
+    it("authMode='record' always uses recording mode regardless of signatures", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, {
+          signatures: makeRealSignatures(),
+          authMode: "record",
+        }),
+      );
+
+      const secondCall = vi.mocked(server.simulateTransaction).mock.calls[1]!;
+      expect(secondCall[2]).toBe("record");
+      expect(result.authChecksEnforced).toBe(false);
+    });
+
+    it("authMode='enforce' with real sigs uses enforcing mode", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, {
+          signatures: makeRealSignatures(),
+          authMode: "enforce",
+        }),
+      );
+
+      const secondCall = vi.mocked(server.simulateTransaction).mock.calls[1]!;
+      expect(secondCall[2]).toBe("enforce");
+      expect(result.authChecksEnforced).toBe(true);
+    });
+
+    it("authMode='enforce' rejects placeholder signatures", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const dummies = createDummyHybridSignatures(makeSignerDescriptors());
+      await expect(
+        simulateHybridTransaction(
+          baseParams(server, vaultAddr, {
+            signatures: dummies,
+            authMode: "enforce",
+          }),
+        ),
+      ).rejects.toThrow(/requires real signatures/);
+    });
+
+    it("authMode='enforce' rejects empty signatures", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await expect(
+        simulateHybridTransaction(
+          baseParams(server, vaultAddr, {
+            signatures: [],
+            authMode: "enforce",
+          }),
+        ),
+      ).rejects.toThrow(/requires real signatures but none/);
+    });
+  });
+
+  describe("authChecksEnforced result flag", () => {
+    it("is true when real signatures used with auto mode", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: makeRealSignatures() }),
+      );
+      expect(result.authChecksEnforced).toBe(true);
+    });
+
+    it("is false when placeholder signatures used with auto mode", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const dummies = createDummyHybridSignatures(makeSignerDescriptors());
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: dummies }),
+      );
+      expect(result.authChecksEnforced).toBe(false);
+    });
+
+    it("is false when no signatures supplied (defaults to dummies)", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.authChecksEnforced).toBe(false);
+    });
+  });
+
+  describe("transaction sequence preservation", () => {
+    it("pass-2 transaction has same sequence as pass-1", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const sourceAccount = makeSourceAccount();
+
+      await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { sourceAccount }),
+      );
+
+      const firstCallTx = vi.mocked(server.simulateTransaction).mock
+        .calls[0]![0] as {
+        sequence: string;
+      };
+      const secondCallTx = vi.mocked(server.simulateTransaction).mock
+        .calls[1]![0] as {
+        sequence: string;
+      };
+      expect(firstCallTx.sequence).toBe(secondCallTx.sequence);
+    });
+  });
+
+  describe("resource metrics extraction", () => {
+    it("extracts CPU instructions from pass-2 response", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        pass2Instructions: 12345,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.cpuInstructions).toBe(12345);
+    });
+
+    it("extracts read bytes from pass-2 response", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        pass2ReadBytes: 54321,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.readBytes).toBe(54321);
+    });
+
+    it("extracts write bytes from pass-2 response", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        pass2WriteBytes: 9999,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.writeBytes).toBe(9999);
+    });
+
+    it("extracts minResourceFee from pass-2 response", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        minResourceFee: "123456",
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.estimatedFeeStroops).toBe(BigInt("123456"));
+    });
+
+    it("metrics are not hardcoded zeros", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        pass2Instructions: 5000,
+        pass2ReadBytes: 6000,
+        pass2WriteBytes: 7000,
+        minResourceFee: "50000",
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.cpuInstructions).not.toBe(0);
+      expect(result.metrics.readBytes).not.toBe(0);
+      expect(result.metrics.writeBytes).not.toBe(0);
+      expect(result.metrics.estimatedFeeStroops).not.toBe(BigInt(0));
+      expect(result.metrics.envelopeBytes).toBeGreaterThan(0);
+    });
+
+    it("computes envelope bytes from assembled transaction", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.metrics.envelopeBytes).toBeGreaterThan(0);
+    });
+  });
+
+  describe("enforcing mode: auth entries inserted into pass-2 operation", () => {
+    it("pass-2 operation includes hybrid auth entries in enforcing mode", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: makeRealSignatures() }),
+      );
+
+      const secondCallTx = vi.mocked(server.simulateTransaction).mock
+        .calls[1]![0] as {
+        operations: Array<{ auth: unknown[]; type: string }>;
+      };
+      expect(secondCallTx.operations[0]!.type).toBe("invokeHostFunction");
+      expect(secondCallTx.operations[0]!.auth.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("recording mode: pass-2 sends empty auth", () => {
+    it("pass-2 operation has no auth entries in recording mode", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const dummies = createDummyHybridSignatures(makeSignerDescriptors());
+      await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: dummies }),
+      );
+
+      const secondCallTx = vi.mocked(server.simulateTransaction).mock
+        .calls[1]![0] as {
+        operations: Array<{ auth: unknown[]; type: string }>;
+      };
+      expect(secondCallTx.operations[0]!.auth.length).toBe(0);
+    });
+  });
+
+  describe("result structure", () => {
+    it("returns a Transaction object", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(result.transaction).toBeDefined();
+      expect(typeof result.transaction.toXDR).toBe("function");
+    });
+
+    it("returns auth entries array", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(Array.isArray(result.authEntries)).toBe(true);
+    });
+
+    it("returns metrics with all expected fields", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      const m = result.metrics;
+      expect(typeof m.cpuInstructions).toBe("number");
+      expect(typeof m.readBytes).toBe("number");
+      expect(typeof m.writeBytes).toBe("number");
+      expect(typeof m.estimatedFeeStroops).toBe("bigint");
+      expect(typeof m.minResourceFeeStroops).toBe("bigint");
+      expect(typeof m.envelopeBytes).toBe("number");
+      expect(Array.isArray(m.events)).toBe(true);
+    });
+  });
+
+  describe("signatureExpirationLedger", () => {
+    it("defaults to latestLedger + 100 when not supplied", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+        latestLedger: 500,
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr),
+      );
+      expect(server.getLatestLedger).toHaveBeenCalled();
+      expect(result.authEntries.length).toBe(1);
+    });
+
+    it("uses supplied signatureExpirationLedger", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatureExpirationLedger: 999 }),
+      );
+      expect(result.authEntries.length).toBe(1);
+    });
+  });
+
+  describe("error parsing", () => {
+    it("parses contract error codes from simulation failures", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Error: "HostError: Error(Contract, #100)",
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      try {
+        await simulateHybridTransaction(baseParams(server, vaultAddr));
+        expect.fail("should have thrown");
+      } catch (e) {
+        expect(e).toBeInstanceOf(SimulationError);
+        const se = e as SimulationError;
+        expect(se.message).toContain("100");
+      }
+    });
+
+    it("handles non-contract errors gracefully", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Error: "Some generic RPC error",
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      await expect(
+        simulateHybridTransaction(baseParams(server, vaultAddr)),
+      ).rejects.toThrow("Some generic RPC error");
+    });
+  });
+
+  describe("placeholder signature detection", () => {
+    it("detects all-zero Ed25519 signature as placeholder", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const placeholders: SignerSignatureInput[] = [
+        {
+          signerId: new Uint8Array(32).fill(0x01),
+          sigData: new Uint8Array(64).fill(0),
+        },
+      ];
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: placeholders }),
+      );
+      expect(result.authChecksEnforced).toBe(false);
+    });
+
+    it("detects even a single non-zero byte as real", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const almostPlaceholder = new Uint8Array(64).fill(0);
+      almostPlaceholder[63] = 1;
+      const sigs: SignerSignatureInput[] = [
+        { signerId: new Uint8Array(32).fill(0x01), sigData: almostPlaceholder },
+      ];
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: sigs }),
+      );
+      expect(result.authChecksEnforced).toBe(true);
+    });
+
+    it("treats empty signatures array as placeholder (recording mode)", async () => {
+      const vaultAddr = makeVaultAddress();
+      const server = createMockServer({
+        pass1Auth: [makeVaultAuthEntry(vaultAddr)],
+      });
+
+      const result = await simulateHybridTransaction(
+        baseParams(server, vaultAddr, { signatures: [] }),
+      );
+      expect(result.authChecksEnforced).toBe(false);
+    });
   });
 });

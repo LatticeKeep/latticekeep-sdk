@@ -124,10 +124,14 @@ const authEntry = assembleHybridAuthEntry({
 
 Soroban's `simulateTransaction` skips `__check_auth` on unsigned custom-account entries, underestimating ML-DSA CPU costs. The SDK's two-pass simulator handles this:
 
+1. **Pass 1 (recording)**: simulates the transaction to discover authorization requirements.
+2. **Pass 2**: rebuilds the transaction with hybrid auth entries and simulates again — in *enforcing* mode when real signatures are supplied, or *recording* mode with placeholders for fee estimation.
+
 ```typescript
 import { simulateHybridTransaction, createRpcServer, SignerKind } from "@latticekeep/sdk";
 
-const result = await simulateHybridTransaction({
+// Fee estimation with placeholder signatures (recording mode)
+const preview = await simulateHybridTransaction({
   server: createRpcServer(),
   networkPassphrase: "Test SDF Network ; September 2015",
   sourceAccount,
@@ -138,8 +142,22 @@ const result = await simulateHybridTransaction({
     { signerId: mldsaKeyHash, kind: SignerKind.MlDsa65 },
   ],
 });
-// result.metrics.estimatedFeeStroops — accurate fee including ML-DSA verify cost
-// result.transaction — ready for fee-payer signing and submission
+// preview.authChecksEnforced === false
+// preview.metrics.cpuInstructions — resource metrics from actual simulation
+// preview.metrics.estimatedFeeStroops — accurate fee including ML-DSA verify cost
+
+// Full validation with real signatures (enforcing mode)
+const validated = await simulateHybridTransaction({
+  server: createRpcServer(),
+  networkPassphrase: "Test SDF Network ; September 2015",
+  sourceAccount,
+  vaultAddress: "C...",
+  operation,
+  signerDescriptors,
+  signatures: realSignatures, // non-zero signature data triggers enforcing mode
+});
+// validated.authChecksEnforced === true
+// validated.transaction — ready for fee-payer signing and submission
 ```
 
 ### SAC Transfer & Governance Signing
