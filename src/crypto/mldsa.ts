@@ -79,7 +79,8 @@ export function signMlDsa(
   const contextBytes =
     typeof options?.context === "string"
       ? new TextEncoder().encode(options.context)
-      : (options?.context ?? new TextEncoder().encode(DEFAULT_VERIFIER_CONTEXT));
+      : (options?.context ??
+        new TextEncoder().encode(DEFAULT_VERIFIER_CONTEXT));
 
   const signOpts: { context: Uint8Array; extraEntropy?: false } = {
     context: contextBytes,
@@ -109,7 +110,8 @@ export function verifyMlDsa(
   const contextBytes =
     typeof options?.context === "string"
       ? new TextEncoder().encode(options.context)
-      : (options?.context ?? new TextEncoder().encode(DEFAULT_VERIFIER_CONTEXT));
+      : (options?.context ??
+        new TextEncoder().encode(DEFAULT_VERIFIER_CONTEXT));
 
   try {
     return algo.verify(signature, message, publicKey, {

@@ -1,8 +1,7 @@
 export const SDK_VERSION = "0.1.0";
 
 export const TESTNET_RPC_URL = "https://soroban-testnet.stellar.org";
-export const TESTNET_NETWORK_PASSPHRASE =
-  "Test SDF Network ; September 2015";
+export const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
 export const TESTNET_FRIENDBOT_URL = "https://friendbot.stellar.org";
 
 export const DEFAULT_VERIFIER_CONTEXT = "latticekeep-mldsa-v1";

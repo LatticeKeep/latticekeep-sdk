@@ -1,8 +1,5 @@
 import { rpc } from "@stellar/stellar-sdk";
-import {
-  TESTNET_RPC_URL,
-  TESTNET_NETWORK_PASSPHRASE,
-} from "../constants.js";
+import { TESTNET_RPC_URL, TESTNET_NETWORK_PASSPHRASE } from "../constants.js";
 import { MainnetRefusedError } from "../errors.js";
 
 export interface LatticeKeepRpcOptions {

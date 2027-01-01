@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { Keypair, Networks, TransactionBuilder, Account, Operation, Asset } from "@stellar/stellar-sdk";
 import {
-  KeypairWalletAdapter,
-  FreighterWalletAdapter,
-} from "../src/index.js";
+  Keypair,
+  Networks,
+  TransactionBuilder,
+  Account,
+  Operation,
+  Asset,
+} from "@stellar/stellar-sdk";
+import { KeypairWalletAdapter, FreighterWalletAdapter } from "../src/index.js";
 
 describe("KeypairWalletAdapter", () => {
   it("returns correct public key", async () => {
@@ -85,9 +89,9 @@ describe("FreighterWalletAdapter", () => {
 
   it("signAuthPayload always throws (unsupported)", async () => {
     const adapter = new FreighterWalletAdapter();
-    await expect(
-      adapter.signAuthPayload(new Uint8Array(32)),
-    ).rejects.toThrow("does not support raw auth payload signing");
+    await expect(adapter.signAuthPayload(new Uint8Array(32))).rejects.toThrow(
+      "does not support raw auth payload signing",
+    );
   });
 
   it("refuses Mainnet by default", async () => {

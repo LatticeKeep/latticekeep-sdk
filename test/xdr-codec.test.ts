@@ -313,10 +313,21 @@ describe("encodeVaultConstructorArgs", () => {
     const params: VaultConstructorParams = {
       verifier: "CDG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG42EVB",
       initialSigners: [
-        { id: new Uint8Array(32).fill(0x01), kind: SignerKind.Ed25519, role: SignerRole.Owner },
-        { id: new Uint8Array(32).fill(0x02), kind: SignerKind.MlDsa65, role: SignerRole.Owner },
+        {
+          id: new Uint8Array(32).fill(0x01),
+          kind: SignerKind.Ed25519,
+          role: SignerRole.Owner,
+        },
+        {
+          id: new Uint8Array(32).fill(0x02),
+          kind: SignerKind.MlDsa65,
+          role: SignerRole.Owner,
+        },
       ],
-      authMode: { tag: "HybridRequired", config: { minEd25519: 1, minMldsa: 1 } },
+      authMode: {
+        tag: "HybridRequired",
+        config: { minEd25519: 1, minMldsa: 1 },
+      },
       timelockLedgers: 10,
       proposalGraceLedgers: 20,
       guardianConfig: { enabled: false, threshold: 0, delayLedgers: 0 },
@@ -334,7 +345,11 @@ describe("encodeVaultConstructorArgs", () => {
     const params: VaultConstructorParams = {
       verifier: "CDG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG43TONZXG42EVB",
       initialSigners: [
-        { id: new Uint8Array(32).fill(0x11), kind: SignerKind.MlDsa44, role: SignerRole.Guardian },
+        {
+          id: new Uint8Array(32).fill(0x11),
+          kind: SignerKind.MlDsa44,
+          role: SignerRole.Guardian,
+        },
       ],
       authMode: { tag: "PostQuantumOnly", config: { minMldsa: 1 } },
       timelockLedgers: 50,
@@ -344,7 +359,9 @@ describe("encodeVaultConstructorArgs", () => {
         {
           asset: "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW",
           policy: { allowlistEnabled: true, limit: 5000n, windowLedgers: 100 },
-          allowlist: ["GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H"],
+          allowlist: [
+            "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+          ],
         },
       ],
     };

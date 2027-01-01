@@ -50,9 +50,7 @@ describe("buildUnsignedAuthEntry", () => {
 
   it("creates V2 credentials with the current Stellar SDK", () => {
     const { authEntry } = buildUnsignedAuthEntry(baseParams);
-    const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(
-      authEntry.toXDR(),
-    );
+    const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(authEntry.toXDR());
     if (hasV2) {
       expect(roundtrip.credentials.type).toBe("sorobanCredentialsAddressV2");
     } else {
@@ -87,8 +85,14 @@ describe("buildUnsignedAuthEntry", () => {
 
   it("changing the vault address changes the V2 payload hash", () => {
     if (!hasV2) return;
-    const params1 = { ...baseParams, vaultAddress: Keypair.random().publicKey() };
-    const params2 = { ...baseParams, vaultAddress: Keypair.random().publicKey() };
+    const params1 = {
+      ...baseParams,
+      vaultAddress: Keypair.random().publicKey(),
+    };
+    const params2 = {
+      ...baseParams,
+      vaultAddress: Keypair.random().publicKey(),
+    };
 
     const { payloadParams: pp1 } = buildUnsignedAuthEntry(params1);
     const { payloadParams: pp2 } = buildUnsignedAuthEntry(params2);
@@ -309,8 +313,9 @@ describe("computeSorobanAuthPayloadHash V2 downgrade prevention", () => {
 
     try {
       // Temporarily remove V2 support
-      (xdr.HashIdPreimage as Record<string, unknown>)
-        .envelopeTypeSorobanAuthorizationWithAddress = undefined;
+      (
+        xdr.HashIdPreimage as Record<string, unknown>
+      ).envelopeTypeSorobanAuthorizationWithAddress = undefined;
 
       expect(() =>
         computeSorobanAuthPayloadHash({
@@ -322,8 +327,9 @@ describe("computeSorobanAuthPayloadHash V2 downgrade prevention", () => {
         }),
       ).toThrow(/V2 address-bound authorization preimage is not supported/);
     } finally {
-      (xdr.HashIdPreimage as Record<string, unknown>)
-        .envelopeTypeSorobanAuthorizationWithAddress = original;
+      (
+        xdr.HashIdPreimage as Record<string, unknown>
+      ).envelopeTypeSorobanAuthorizationWithAddress = original;
     }
   });
 
@@ -332,8 +338,9 @@ describe("computeSorobanAuthPayloadHash V2 downgrade prevention", () => {
       xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress;
 
     try {
-      (xdr.HashIdPreimage as Record<string, unknown>)
-        .envelopeTypeSorobanAuthorizationWithAddress = undefined;
+      (
+        xdr.HashIdPreimage as Record<string, unknown>
+      ).envelopeTypeSorobanAuthorizationWithAddress = undefined;
 
       const result = computeSorobanAuthPayloadHash({
         networkPassphrase: Networks.TESTNET,
@@ -343,8 +350,9 @@ describe("computeSorobanAuthPayloadHash V2 downgrade prevention", () => {
       });
       expect(result.length).toBe(32);
     } finally {
-      (xdr.HashIdPreimage as Record<string, unknown>)
-        .envelopeTypeSorobanAuthorizationWithAddress = original;
+      (
+        xdr.HashIdPreimage as Record<string, unknown>
+      ).envelopeTypeSorobanAuthorizationWithAddress = original;
     }
   });
 });
@@ -381,7 +389,9 @@ describe("Ed25519 signing with V2 unsigned entry payload", () => {
       Networks.TESTNET,
     );
     const independentHash = hash(sdkPreimage.toXDR());
-    expect(verifyEd25519(sig.signerId, independentHash, sig.sigData)).toBe(true);
+    expect(verifyEd25519(sig.signerId, independentHash, sig.sigData)).toBe(
+      true,
+    );
   });
 });
 

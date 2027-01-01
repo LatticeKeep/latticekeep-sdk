@@ -39,7 +39,8 @@ function makeDummyInvocation(): xdr.SorobanAuthorizedInvocation {
 
 function getAddrCreds(creds: xdr.SorobanCredentials) {
   return creds.type === "sorobanCredentialsAddressV2"
-    ? (creds as unknown as { addressV2: xdr.SorobanAddressCredentials }).addressV2
+    ? (creds as unknown as { addressV2: xdr.SorobanAddressCredentials })
+        .addressV2
     : (creds as unknown as { address: xdr.SorobanAddressCredentials }).address;
 }
 
@@ -103,8 +104,14 @@ describe("computeSorobanAuthPayloadHash", () => {
       invocation,
     };
 
-    const hash1 = computeSorobanAuthPayloadHash({ ...base, address: Keypair.random().publicKey() });
-    const hash2 = computeSorobanAuthPayloadHash({ ...base, address: Keypair.random().publicKey() });
+    const hash1 = computeSorobanAuthPayloadHash({
+      ...base,
+      address: Keypair.random().publicKey(),
+    });
+    const hash2 = computeSorobanAuthPayloadHash({
+      ...base,
+      address: Keypair.random().publicKey(),
+    });
 
     expect(Buffer.from(hash1)).not.toEqual(Buffer.from(hash2));
   });
@@ -217,7 +224,9 @@ describe("signAuthEntryWithEd25519", () => {
       invocation,
       address: addr,
     });
-    expect(verifyEd25519(result.signerId, v2Payload, result.sigData)).toBe(true);
+    expect(verifyEd25519(result.signerId, v2Payload, result.sigData)).toBe(
+      true,
+    );
 
     // V1 payload should NOT verify
     const v1Payload = computeSorobanAuthPayloadHash({
@@ -226,7 +235,9 @@ describe("signAuthEntryWithEd25519", () => {
       signatureExpirationLedger: 500,
       invocation,
     });
-    expect(verifyEd25519(result.signerId, v1Payload, result.sigData)).toBe(false);
+    expect(verifyEd25519(result.signerId, v1Payload, result.sigData)).toBe(
+      false,
+    );
   });
 });
 
@@ -407,7 +418,8 @@ describe("assembleHybridAuthEntry", () => {
     });
 
     const roundtrip = xdr.SorobanAuthorizationEntry.fromXDR(authEntry.toXDR());
-    const hasV2 = typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function";
+    const hasV2 =
+      typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function";
     if (hasV2) {
       expect(roundtrip.credentials.type).toBe("sorobanCredentialsAddressV2");
     } else {
@@ -512,12 +524,10 @@ describe("signer_id ascending sort invariant", () => {
       new Uint8Array(32).fill(0x80),
     ];
 
-    const sigs: SignerSignatureInput[] = ids.map(
-      (id) => ({
-        signerId: id,
-        sigData: new Uint8Array(64).fill(0x01),
-      }),
-    );
+    const sigs: SignerSignatureInput[] = ids.map((id) => ({
+      signerId: id,
+      sigData: new Uint8Array(64).fill(0x01),
+    }));
 
     const authEntry = assembleHybridAuthEntry({
       rootInvocation: makeDummyInvocation(),
@@ -536,7 +546,12 @@ describe("signer_id ascending sort invariant", () => {
     expect(vec.length).toBe(3);
 
     const extractedIds = vec.map((entry: unknown) => {
-      const scVal = entry as { map: Array<{ key: { sym: { toString(): string } }; val: { bytes: { value: Uint8Array } } }> };
+      const scVal = entry as {
+        map: Array<{
+          key: { sym: { toString(): string } };
+          val: { bytes: { value: Uint8Array } };
+        }>;
+      };
       const signerIdEntry = scVal.map.find(
         (e) => e.key.sym.toString() === "signer_id",
       );

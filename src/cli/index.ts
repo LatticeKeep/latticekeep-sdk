@@ -2,7 +2,10 @@ import { parseArgs } from "node:util";
 import { readFile, writeFile } from "node:fs/promises";
 import { generateMlDsaKeypair, computeMlDsaKeyHash } from "../crypto/mldsa.js";
 import { generateEd25519Keypair } from "../crypto/ed25519.js";
-import { encryptMlDsaKeystore, decryptMlDsaKeystore } from "../crypto/keystore.js";
+import {
+  encryptMlDsaKeystore,
+  decryptMlDsaKeystore,
+} from "../crypto/keystore.js";
 import { signMlDsa } from "../crypto/mldsa.js";
 import { fundTestnetAccount } from "../rpc/friendbot.js";
 import { createRpcServer, getNetworkPassphrase } from "../rpc/client.js";
@@ -79,7 +82,9 @@ async function runKeygen(): Promise<void> {
     const kp = generateEd25519Keypair();
     console.log(`Public Key: ${kp.publicKey()}`);
     console.log(`Secret Key: ${kp.secret()}`);
-    console.log(`Signer ID (raw 32 bytes): ${toHex(Uint8Array.from(kp.rawPublicKey()))}`);
+    console.log(
+      `Signer ID (raw 32 bytes): ${toHex(Uint8Array.from(kp.rawPublicKey()))}`,
+    );
     return;
   }
 
@@ -90,7 +95,9 @@ async function runKeygen(): Promise<void> {
   };
   const level = mldsaLevels[kind];
   if (!level) {
-    console.error(`Unknown kind: ${kind}. Use: ed25519, mldsa44, mldsa65, mldsa87`);
+    console.error(
+      `Unknown kind: ${kind}. Use: ed25519, mldsa44, mldsa65, mldsa87`,
+    );
     process.exit(1);
   }
 
@@ -102,15 +109,21 @@ async function runKeygen(): Promise<void> {
   if (outFile) {
     const password = passwordEnv ? process.env[passwordEnv] : undefined;
     if (!password) {
-      console.error(`Password env var ${passwordEnv ?? "LATTICEKEEP_KEYSTORE_PASSWORD"} not set`);
+      console.error(
+        `Password env var ${passwordEnv ?? "LATTICEKEEP_KEYSTORE_PASSWORD"} not set`,
+      );
       process.exit(1);
     }
     const keystore = await encryptMlDsaKeystore(kp, password);
     await writeFile(outFile, JSON.stringify(keystore, null, 2));
     console.log(`Encrypted keystore written to: ${outFile}`);
   } else {
-    console.log("\nWARNING: No --out specified. Secret key is ephemeral and will be lost.");
-    console.log("Use --out keystore.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD to save.");
+    console.log(
+      "\nWARNING: No --out specified. Secret key is ephemeral and will be lost.",
+    );
+    console.log(
+      "Use --out keystore.json --password-env LATTICEKEEP_KEYSTORE_PASSWORD to save.",
+    );
   }
 }
 
@@ -122,7 +135,11 @@ async function runInspectKey(): Promise<void> {
   }
 
   const content = await readFile(file, "utf-8");
-  const keystore = JSON.parse(content) as { level: string; publicKeyHash: string; version: number };
+  const keystore = JSON.parse(content) as {
+    level: string;
+    publicKeyHash: string;
+    version: number;
+  };
   console.log(`Version: ${keystore.version}`);
   console.log(`Level: ${keystore.level}`);
   console.log(`Signer ID (public key hash): ${keystore.publicKeyHash}`);
@@ -132,7 +149,8 @@ async function runSignPayload(): Promise<void> {
   const file = values.file as string | undefined;
   const passwordEnv = values["password-env"] as string | undefined;
   const payloadHex = values["payload-hex"] as string | undefined;
-  const context = (values.context as string | undefined) ?? "latticekeep-mldsa-v1";
+  const context =
+    (values.context as string | undefined) ?? "latticekeep-mldsa-v1";
 
   if (!file || !payloadHex) {
     console.error("--file and --payload-hex are required");
@@ -146,7 +164,9 @@ async function runSignPayload(): Promise<void> {
 
   const password = passwordEnv ? process.env[passwordEnv] : undefined;
   if (!password) {
-    console.error(`Password env var ${passwordEnv ?? "LATTICEKEEP_KEYSTORE_PASSWORD"} not set`);
+    console.error(
+      `Password env var ${passwordEnv ?? "LATTICEKEEP_KEYSTORE_PASSWORD"} not set`,
+    );
     process.exit(1);
   }
 
@@ -157,7 +177,9 @@ async function runSignPayload(): Promise<void> {
   try {
     kp = await decryptMlDsaKeystore(keystore, password);
   } catch (err) {
-    console.error(`Failed to decrypt keystore: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `Failed to decrypt keystore: ${err instanceof Error ? err.message : String(err)}`,
+    );
     process.exit(1);
   }
 
@@ -205,7 +227,9 @@ async function runVaultInfo(): Promise<void> {
       typeof value === "bigint" ? value.toString() : value;
     console.log(JSON.stringify(config, replacer, 2));
   } catch (err) {
-    console.error(`Failed to query vault: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `Failed to query vault: ${err instanceof Error ? err.message : String(err)}`,
+    );
     process.exit(1);
   }
 }
@@ -221,7 +245,9 @@ async function runFundTestnet(): Promise<void> {
     const result = await fundTestnetAccount(account);
     console.log(`Funded ${result.account} on Testnet via Friendbot`);
   } catch (err) {
-    console.error(`Failed: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `Failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
     process.exit(1);
   }
 }

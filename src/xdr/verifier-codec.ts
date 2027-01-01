@@ -31,8 +31,7 @@ export function scvMap(entries: Array<[string, xdr.ScVal]>): xdr.ScVal {
   const sorted = [...entries].sort(([a], [b]) => a.localeCompare(b));
   return xdr.ScVal.scvMap(
     sorted.map(
-      ([key, val]) =>
-        new xdr.ScMapEntry({ key: scvSymbol(key), val }),
+      ([key, val]) => new xdr.ScMapEntry({ key: scvSymbol(key), val }),
     ),
   );
 }
@@ -78,7 +77,10 @@ export function decodeMlDsaSignatureData(
   const publicKey = native["public_key"];
   const signature = native["signature"];
 
-  if (!(publicKey instanceof Uint8Array) || !(signature instanceof Uint8Array)) {
+  if (
+    !(publicKey instanceof Uint8Array) ||
+    !(signature instanceof Uint8Array)
+  ) {
     throw new XdrCodecError(
       "MlDsaSignatureData missing public_key or signature field",
     );

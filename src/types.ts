@@ -90,8 +90,17 @@ export type ProposalAction =
   | { tag: "UpdateAuthMode"; authMode: AuthMode }
   | { tag: "SetAssetPolicy"; asset: string; policy: AssetPolicy }
   | { tag: "RemoveAssetPolicy"; asset: string }
-  | { tag: "SetAllowlist"; asset: string; destination: string; allowed: boolean }
-  | { tag: "UpdateTimelockConfig"; timelockLedgers: number; proposalGraceLedgers: number }
+  | {
+      tag: "SetAllowlist";
+      asset: string;
+      destination: string;
+      allowed: boolean;
+    }
+  | {
+      tag: "UpdateTimelockConfig";
+      timelockLedgers: number;
+      proposalGraceLedgers: number;
+    }
   | { tag: "UpdateGuardianConfig"; config: GuardianConfig };
 
 export interface ProposalRecord {
@@ -141,8 +150,27 @@ export interface SimulationMetrics {
   cpuInstructions: number;
   readBytes: number;
   writeBytes: number;
-  estimatedFeeStroops: bigint;
+  /**
+   * Minimum Soroban resource fee reported by the RPC (stroops).
+   * This covers CPU, I/O, ledger entry access and events but does NOT include
+   * the network inclusion fee.
+   */
   minResourceFeeStroops: bigint;
+  /**
+   * Network inclusion fee extracted from the assembled transaction (stroops).
+   * This is the per-operation base fee minus the Soroban resource component.
+   */
+  inclusionFeeStroops: bigint;
+  /**
+   * Total transaction fee on the assembled envelope (stroops).
+   * Equal to `inclusionFeeStroops + minResourceFeeStroops`.
+   */
+  totalFeeStroops: bigint;
+  /**
+   * @deprecated Use {@link minResourceFeeStroops} instead. This field contains
+   * the minimum Soroban resource fee, NOT the total transaction fee.
+   */
+  estimatedFeeStroops: bigint;
   envelopeBytes: number;
   events: unknown[];
   parsedError: string | undefined;

@@ -35,11 +35,7 @@ export {
 } from "./errors.js";
 export type { ContractErrorInfo } from "./errors.js";
 
-export {
-  SignerKind,
-  SignerRole,
-  ProposalStatus,
-} from "./types.js";
+export { SignerKind, SignerRole, ProposalStatus } from "./types.js";
 export {
   generateMlDsaKeypair,
   computeMlDsaKeyHash,
@@ -82,7 +78,10 @@ export {
   decodeSpendWindowState,
   encodeVaultConstructorArgs,
 } from "./xdr/index.js";
-export type { ExternalVerifierPayload, VaultConstructorParams } from "./xdr/index.js";
+export type {
+  ExternalVerifierPayload,
+  VaultConstructorParams,
+} from "./xdr/index.js";
 
 export {
   computeSorobanAuthPayloadHash,

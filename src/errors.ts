@@ -131,7 +131,9 @@ export interface ContractErrorInfo {
   source: "verifier" | "vault";
 }
 
-export function parseContractError(code: number): ContractErrorInfo | undefined {
+export function parseContractError(
+  code: number,
+): ContractErrorInfo | undefined {
   const name = CONTRACT_ERRORS[code];
   if (!name) return undefined;
   const source = code < 2000 ? "verifier" : "vault";

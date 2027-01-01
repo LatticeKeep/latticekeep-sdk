@@ -123,14 +123,16 @@ export class HybridVaultClient {
       "list_signers",
     );
     const native = scValToNative(retval) as unknown;
-    if (!Array.isArray(native)) throw new RpcError("list_signers returned non-array");
+    if (!Array.isArray(native))
+      throw new RpcError("list_signers returned non-array");
     return native.map((entry) => {
       const rec = entry as Record<string, unknown>;
       return {
         addedLedger: Number(rec["added_ledger"]),
-        id: rec["id"] instanceof Uint8Array
-          ? rec["id"]
-          : Uint8Array.from(rec["id"] as Buffer),
+        id:
+          rec["id"] instanceof Uint8Array
+            ? rec["id"]
+            : Uint8Array.from(rec["id"] as Buffer),
         kind: Number(rec["kind"]),
         role: Number(rec["role"]),
       } as SignerRecord;

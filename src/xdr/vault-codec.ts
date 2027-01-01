@@ -1,9 +1,6 @@
 import { xdr, Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { DuplicateSignerError, XdrCodecError } from "../errors.js";
-import {
-  SignerKind,
-  SignerRole,
-} from "../types.js";
+import { SignerKind, SignerRole } from "../types.js";
 import type { ProposalStatus } from "../types.js";
 import type {
   InitialSigner,
@@ -81,7 +78,8 @@ export function encodeSignerKind(kind: SignerKind): xdr.ScVal {
 }
 
 export function decodeSignerKind(val: number): SignerKind {
-  if (!(val in SignerKind)) throw new XdrCodecError(`Invalid SignerKind: ${val}`);
+  if (!(val in SignerKind))
+    throw new XdrCodecError(`Invalid SignerKind: ${val}`);
   return val as SignerKind;
 }
 
@@ -90,7 +88,8 @@ export function encodeSignerRole(role: SignerRole): xdr.ScVal {
 }
 
 export function decodeSignerRole(val: number): SignerRole {
-  if (!(val in SignerRole)) throw new XdrCodecError(`Invalid SignerRole: ${val}`);
+  if (!(val in SignerRole))
+    throw new XdrCodecError(`Invalid SignerRole: ${val}`);
   return val as SignerRole;
 }
 
@@ -142,7 +141,9 @@ export function encodeHybridRequiredConfig(
   ]);
 }
 
-export function decodeHybridRequiredConfig(native: Record<string, unknown>): HybridRequiredConfig {
+export function decodeHybridRequiredConfig(
+  native: Record<string, unknown>,
+): HybridRequiredConfig {
   return {
     minEd25519: asNumber(native["min_ed25519"]),
     minMldsa: asNumber(native["min_mldsa"]),
@@ -155,7 +156,9 @@ export function encodePostQuantumOnlyConfig(
   return scvMap([["min_mldsa", scvU32(config.minMldsa)]]);
 }
 
-export function decodePostQuantumOnlyConfig(native: Record<string, unknown>): PostQuantumOnlyConfig {
+export function decodePostQuantumOnlyConfig(
+  native: Record<string, unknown>,
+): PostQuantumOnlyConfig {
   return {
     minMldsa: asNumber(native["min_mldsa"]),
   };
@@ -180,10 +183,16 @@ export function decodeAuthMode(val: xdr.ScVal): AuthMode {
   const tag = asString(vec[0]);
   const payload = vec[1] as Record<string, unknown>;
   if (tag === "HybridRequired") {
-    return { tag: "HybridRequired", config: decodeHybridRequiredConfig(payload) };
+    return {
+      tag: "HybridRequired",
+      config: decodeHybridRequiredConfig(payload),
+    };
   }
   if (tag === "PostQuantumOnly") {
-    return { tag: "PostQuantumOnly", config: decodePostQuantumOnlyConfig(payload) };
+    return {
+      tag: "PostQuantumOnly",
+      config: decodePostQuantumOnlyConfig(payload),
+    };
   }
   throw new XdrCodecError(`Unknown AuthMode tag: ${tag}`);
 }
@@ -228,9 +237,7 @@ export function encodeInitialAssetPolicy(
   return scvMap([
     [
       "allowlist",
-      xdr.ScVal.scvVec(
-        policy.allowlist.map((a) => new Address(a).toScVal()),
-      ),
+      xdr.ScVal.scvVec(policy.allowlist.map((a) => new Address(a).toScVal())),
     ],
     ["asset", new Address(policy.asset).toScVal()],
     ["policy", encodeAssetPolicy(policy.policy)],
@@ -306,7 +313,10 @@ function decodeProposalAction(vec: unknown[]): ProposalAction {
   const tag = asString(vec[0]);
   switch (tag) {
     case "AddSigner":
-      return { tag: "AddSigner", signer: decodeInitialSignerNative(vec[1] as Record<string, unknown>) };
+      return {
+        tag: "AddSigner",
+        signer: decodeInitialSignerNative(vec[1] as Record<string, unknown>),
+      };
     case "RemoveSigner":
       return { tag: "RemoveSigner", signerId: asBytes(vec[1]) };
     case "UpdateAuthMode": {
@@ -335,13 +345,18 @@ function decodeProposalAction(vec: unknown[]): ProposalAction {
         proposalGraceLedgers: asNumber(vec[2]),
       };
     case "UpdateGuardianConfig":
-      return { tag: "UpdateGuardianConfig", config: decodeGuardianConfigNative(vec[1] as Record<string, unknown>) };
+      return {
+        tag: "UpdateGuardianConfig",
+        config: decodeGuardianConfigNative(vec[1] as Record<string, unknown>),
+      };
     default:
       throw new XdrCodecError(`Unknown ProposalAction tag: ${tag}`);
   }
 }
 
-function decodeInitialSignerNative(native: Record<string, unknown>): InitialSigner {
+function decodeInitialSignerNative(
+  native: Record<string, unknown>,
+): InitialSigner {
   return {
     id: asBytes(native["id"]),
     kind: decodeSignerKind(asNumber(native["kind"])),
@@ -354,15 +369,23 @@ function decodeAuthModeNative(vec: unknown[]): AuthMode {
   const tag = asString(vec[0]);
   const payload = vec[1] as Record<string, unknown>;
   if (tag === "HybridRequired") {
-    return { tag: "HybridRequired", config: decodeHybridRequiredConfig(payload) };
+    return {
+      tag: "HybridRequired",
+      config: decodeHybridRequiredConfig(payload),
+    };
   }
   if (tag === "PostQuantumOnly") {
-    return { tag: "PostQuantumOnly", config: decodePostQuantumOnlyConfig(payload) };
+    return {
+      tag: "PostQuantumOnly",
+      config: decodePostQuantumOnlyConfig(payload),
+    };
   }
   throw new XdrCodecError(`Unknown AuthMode tag: ${tag}`);
 }
 
-function decodeGuardianConfigNative(native: Record<string, unknown>): GuardianConfig {
+function decodeGuardianConfigNative(
+  native: Record<string, unknown>,
+): GuardianConfig {
   return {
     delayLedgers: asNumber(native["delay_ledgers"]),
     enabled: asBoolean(native["enabled"]),
@@ -408,7 +431,9 @@ export function decodeVaultConfig(val: xdr.ScVal): VaultConfig {
   const authModeVec = native["auth_mode"] as unknown[];
   return {
     authMode: decodeAuthModeNative(authModeVec),
-    guardianConfig: decodeGuardianConfigNative(native["guardian_config"] as Record<string, unknown>),
+    guardianConfig: decodeGuardianConfigNative(
+      native["guardian_config"] as Record<string, unknown>,
+    ),
     nextProposalId: asBigInt(native["next_proposal_id"]),
     nextRecoveryId: asBigInt(native["next_recovery_id"]),
     proposalGraceLedgers: asNumber(native["proposal_grace_ledgers"]),
@@ -439,7 +464,9 @@ export function decodeRecoveryRecord(val: xdr.ScVal): RecoveryRecord {
     expiresAtLedger: asNumber(native["expires_at_ledger"]),
     id: asBigInt(native["id"]),
     newAuthMode: decodeAuthModeNative(native["new_auth_mode"] as unknown[]),
-    newOwners: ownersArr.map((o) => decodeInitialSignerNative(o as Record<string, unknown>)),
+    newOwners: ownersArr.map((o) =>
+      decodeInitialSignerNative(o as Record<string, unknown>),
+    ),
     proposedLedger: asNumber(native["proposed_ledger"]),
     status: statusNum as ProposalStatus,
   };

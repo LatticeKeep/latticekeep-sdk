@@ -12,7 +12,10 @@ export function ed25519PublicKeyBytes(publicKey: string): Uint8Array {
   return StrKey.decodeEd25519PublicKey(publicKey);
 }
 
-export function signEd25519(keypair: Keypair, payload32: Uint8Array): Uint8Array {
+export function signEd25519(
+  keypair: Keypair,
+  payload32: Uint8Array,
+): Uint8Array {
   if (payload32.length !== 32) {
     throw new Error(
       `Ed25519 payload must be exactly 32 bytes, got ${payload32.length}`,
