@@ -25,7 +25,7 @@ export function computeSorobanAuthPayloadHash(
   const networkIdHash = hash(Buffer.from(params.networkPassphrase, "utf-8"));
   const nonceXdr = xdr.Int64.fromString(params.nonce.toString());
 
-  if (params.address) {
+  if (params.address !== undefined) {
     if (
       typeof xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress !==
       "function"

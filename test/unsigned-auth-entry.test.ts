@@ -222,6 +222,86 @@ describe("buildUnsignedAuthEntry", () => {
   });
 });
 
+describe("computeSorobanAuthPayloadHash empty-address edge case", () => {
+  it("rejects an explicitly supplied empty address instead of falling back to V1", () => {
+    expect(() =>
+      computeSorobanAuthPayloadHash({
+        networkPassphrase: Networks.TESTNET,
+        nonce: 1n,
+        signatureExpirationLedger: 100,
+        invocation: makeDummyInvocation(),
+        address: "",
+      }),
+    ).toThrow();
+  });
+
+  it("empty address does not silently produce a V1 hash", () => {
+    const invocation = makeDummyInvocation();
+
+    let emptyAddrHash: Uint8Array | null = null;
+    try {
+      emptyAddrHash = computeSorobanAuthPayloadHash({
+        networkPassphrase: Networks.TESTNET,
+        nonce: 1n,
+        signatureExpirationLedger: 100,
+        invocation,
+        address: "",
+      });
+    } catch {
+      // expected — empty address must not produce any hash
+    }
+
+    expect(emptyAddrHash).toBeNull();
+
+    const v1Hash = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 100,
+      invocation,
+    });
+    expect(v1Hash.length).toBe(32);
+  });
+
+  it("valid address still produces the correct V2 address-bound hash", () => {
+    if (!hasV2) return;
+    const invocation = makeDummyInvocation();
+    const addr = Keypair.random().publicKey();
+
+    const v2Hash = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 100,
+      invocation,
+      address: addr,
+    });
+
+    expect(v2Hash.length).toBe(32);
+
+    const v1Hash = computeSorobanAuthPayloadHash({
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 100,
+      invocation,
+    });
+    expect(Buffer.from(v2Hash)).not.toEqual(Buffer.from(v1Hash));
+  });
+
+  it("omitted address produces the correct V1 hash", () => {
+    const invocation = makeDummyInvocation();
+    const params = {
+      networkPassphrase: Networks.TESTNET,
+      nonce: 1n,
+      signatureExpirationLedger: 100,
+      invocation,
+    };
+
+    const hash1 = computeSorobanAuthPayloadHash(params);
+    const hash2 = computeSorobanAuthPayloadHash(params);
+    expect(hash1.length).toBe(32);
+    expect(Buffer.from(hash1)).toEqual(Buffer.from(hash2));
+  });
+});
+
 describe("computeSorobanAuthPayloadHash V2 downgrade prevention", () => {
   it("fails clearly when address is provided but V2 preimage is unavailable", () => {
     const original =
