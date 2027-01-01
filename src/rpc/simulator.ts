@@ -49,50 +49,103 @@ export interface SimulationResult {
   authChecksEnforced: boolean;
 }
 
+function buildSorobanTransactionDataXdr(
+  txData: unknown,
+): xdr.SorobanTransactionData {
+  const asBuildable = txData as { build?(): xdr.SorobanTransactionData };
+  if (typeof asBuildable.build === "function") {
+    return asBuildable.build();
+  }
+  return txData as xdr.SorobanTransactionData;
+}
+
 function extractMetrics(
   simResponse: rpc.Api.SimulateTransactionSuccessResponse,
   assembledTx: Transaction,
 ): SimulationMetrics {
-  let cpuInstructions = 0;
-  let readBytes = 0;
-  let writeBytes = 0;
-  let minResourceFeeStroops = BigInt(simResponse.minResourceFee ?? "0");
-
   const txData = simResponse.transactionData;
-  if (txData) {
-    const asBuildable = txData as unknown as {
-      build?(): xdr.SorobanTransactionData;
-    };
-    const dataXdr =
-      typeof asBuildable.build === "function"
-        ? asBuildable.build()
-        : (txData as unknown as xdr.SorobanTransactionData);
+  if (!txData) {
+    throw new SimulationError(
+      "Simulation succeeded but transactionData is missing; cannot extract resource metrics.",
+    );
+  }
 
-    const raw = dataXdr.toXdrObject() as {
-      resources: {
-        instructions: number;
-        diskReadBytes: number;
-        writeBytes: number;
-      };
-      resourceFee: string | number | bigint;
-    };
+  let dataXdr: xdr.SorobanTransactionData;
+  try {
+    dataXdr = buildSorobanTransactionDataXdr(txData);
+  } catch {
+    throw new SimulationError(
+      "Simulation transactionData could not be built into SorobanTransactionData.",
+    );
+  }
 
-    cpuInstructions = raw.resources.instructions;
-    readBytes = raw.resources.diskReadBytes;
-    writeBytes = raw.resources.writeBytes;
+  let raw: Record<string, unknown>;
+  try {
+    raw = dataXdr.toXdrObject() as unknown as Record<string, unknown>;
+  } catch {
+    throw new SimulationError(
+      "Simulation transactionData could not be serialized to XDR.",
+    );
+  }
 
-    if (raw.resourceFee !== undefined) {
-      minResourceFeeStroops = BigInt(raw.resourceFee);
-    }
+  const resources = raw.resources as
+    | {
+        instructions?: number;
+        diskReadBytes?: number;
+        writeBytes?: number;
+      }
+    | undefined;
+
+  if (!resources) {
+    throw new SimulationError(
+      "Simulation transactionData contains no resources structure.",
+    );
+  }
+
+  if (resources.instructions === undefined || resources.instructions === null) {
+    throw new SimulationError(
+      "Simulation transactionData is missing CPU instructions.",
+    );
+  }
+  if (
+    resources.diskReadBytes === undefined ||
+    resources.diskReadBytes === null
+  ) {
+    throw new SimulationError(
+      "Simulation transactionData is missing disk read bytes.",
+    );
+  }
+  if (resources.writeBytes === undefined || resources.writeBytes === null) {
+    throw new SimulationError(
+      "Simulation transactionData is missing write bytes.",
+    );
+  }
+
+  const rawMinResourceFee = simResponse.minResourceFee;
+  if (
+    rawMinResourceFee === undefined ||
+    rawMinResourceFee === null ||
+    rawMinResourceFee === ""
+  ) {
+    throw new SimulationError("Simulation response is missing minResourceFee.");
+  }
+
+  let minResourceFeeStroops: bigint;
+  try {
+    minResourceFeeStroops = BigInt(rawMinResourceFee);
+  } catch {
+    throw new SimulationError(
+      `Simulation minResourceFee is malformed: ${String(rawMinResourceFee)}`,
+    );
   }
 
   const envelopeBytes = assembledTx.toEnvelope().toXDR().length;
 
   return {
-    cpuInstructions,
-    readBytes,
-    writeBytes,
-    estimatedFeeStroops: BigInt(simResponse.minResourceFee ?? "0"),
+    cpuInstructions: resources.instructions,
+    readBytes: resources.diskReadBytes,
+    writeBytes: resources.writeBytes,
+    estimatedFeeStroops: minResourceFeeStroops,
     minResourceFeeStroops,
     envelopeBytes,
     events: simResponse.events ?? [],
@@ -195,12 +248,18 @@ function arePlaceholderSignatures(sigs: SignerSignatureInput[]): boolean {
   return sigs.length > 0 && sigs.every((s) => isPlaceholderSigData(s.sigData));
 }
 
-function extractHostFunction(operation: xdr.Operation): xdr.HostFunction {
+function extractInvokeHostFunctionOp(operation: xdr.Operation): {
+  func: xdr.HostFunction;
+  source: string | undefined;
+} {
   const parsed = Operation.fromXDRObject(operation);
   if (parsed.type !== "invokeHostFunction") {
     throw new SimulationError("Operation is not invokeHostFunction");
   }
-  return (parsed as { func: xdr.HostFunction }).func;
+  return {
+    func: (parsed as { func: xdr.HostFunction }).func,
+    source: parsed.source,
+  };
 }
 
 export async function simulateHybridTransaction(
@@ -320,13 +379,14 @@ export async function simulateHybridTransaction(
   }
 
   // --- Build the second-pass transaction ---
-  const hostFunction = extractHostFunction(operation);
+  const originalOp = extractInvokeHostFunctionOp(operation);
 
   if (useEnforcing) {
     // Real-signature enforcing mode: include auth entries in the operation
     const pass2Op = Operation.invokeHostFunction({
-      func: hostFunction,
+      func: originalOp.func,
       auth: authEntries,
+      source: originalOp.source,
     });
 
     const pass2Builder = TransactionBuilder.cloneFrom(baseTx, { fee });
@@ -335,14 +395,7 @@ export async function simulateHybridTransaction(
 
     const sorobanData = pass1Response.transactionData;
     if (sorobanData) {
-      const asBuildable = sorobanData as unknown as {
-        build?(): xdr.SorobanTransactionData;
-      };
-      const dataXdr =
-        typeof asBuildable.build === "function"
-          ? asBuildable.build()
-          : (sorobanData as unknown as xdr.SorobanTransactionData);
-      pass2Builder.setSorobanData(dataXdr);
+      pass2Builder.setSorobanData(buildSorobanTransactionDataXdr(sorobanData));
     }
 
     const pass2Tx = pass2Builder.build();
@@ -363,6 +416,12 @@ export async function simulateHybridTransaction(
       );
     }
 
+    if (!pass2Response.transactionData) {
+      throw new SimulationError(
+        "Simulation succeeded but transactionData is missing; cannot extract resource metrics.",
+      );
+    }
+
     const assembledBuilder = rpc.assembleTransaction(pass2Tx, pass2Response);
     const assembledTx = assembledBuilder.build();
     const metrics = extractMetrics(pass2Response, assembledTx);
@@ -380,21 +439,15 @@ export async function simulateHybridTransaction(
     pass2Builder.clearOperations();
     pass2Builder.addOperation(
       Operation.invokeHostFunction({
-        func: hostFunction,
+        func: originalOp.func,
         auth: [],
+        source: originalOp.source,
       }),
     );
 
     const sorobanData = pass1Response.transactionData;
     if (sorobanData) {
-      const asBuildable = sorobanData as unknown as {
-        build?(): xdr.SorobanTransactionData;
-      };
-      const dataXdr =
-        typeof asBuildable.build === "function"
-          ? asBuildable.build()
-          : (sorobanData as unknown as xdr.SorobanTransactionData);
-      pass2Builder.setSorobanData(dataXdr);
+      pass2Builder.setSorobanData(buildSorobanTransactionDataXdr(sorobanData));
     }
 
     const pass2Tx = pass2Builder.build();
@@ -412,6 +465,12 @@ export async function simulateHybridTransaction(
     if (!rpc.Api.isSimulationSuccess(pass2Response)) {
       throw new SimulationError(
         "Pass-2 recording simulation returned unexpected response type",
+      );
+    }
+
+    if (!pass2Response.transactionData) {
+      throw new SimulationError(
+        "Simulation succeeded but transactionData is missing; cannot extract resource metrics.",
       );
     }
 
