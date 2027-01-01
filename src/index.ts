@@ -97,6 +97,7 @@ export type {
   Ed25519SignAuthParams,
   MlDsaSignAuthParams,
   AssembleHybridAuthEntryParams,
+  BuildUnsignedAuthEntryParams,
   DummySignerDescriptor,
 } from "./auth/index.js";
 
