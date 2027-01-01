@@ -15,7 +15,4 @@ export {
   verifyEd25519,
 } from "./ed25519.js";
 
-export {
-  encryptMlDsaKeystore,
-  decryptMlDsaKeystore,
-} from "./keystore.js";
+export { encryptMlDsaKeystore, decryptMlDsaKeystore } from "./keystore.js";

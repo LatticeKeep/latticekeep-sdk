@@ -1,6 +1,4 @@
-export {
-  computeSorobanAuthPayloadHash,
-} from "./payload.js";
+export { computeSorobanAuthPayloadHash } from "./payload.js";
 export type { SorobanAuthPayloadParams } from "./payload.js";
 
 export {

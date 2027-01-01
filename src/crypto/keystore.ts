@@ -75,7 +75,9 @@ export async function encryptMlDsaKeystore(
 
   const derivedKey = await deriveKey(password, salt);
 
-  const plaintext = new Uint8Array(keypair.secretKey.length + keypair.publicKey.length);
+  const plaintext = new Uint8Array(
+    keypair.secretKey.length + keypair.publicKey.length,
+  );
   plaintext.set(keypair.secretKey, 0);
   plaintext.set(keypair.publicKey, keypair.secretKey.length);
 
@@ -147,9 +149,8 @@ export async function decryptMlDsaKeystore(
   const plaintextBytes = new Uint8Array(plaintext);
   const level = keystore.level;
 
-  const { MLDSA_SK_LENGTHS, MLDSA_PK_LENGTHS } = await import(
-    "../constants.js"
-  );
+  const { MLDSA_SK_LENGTHS, MLDSA_PK_LENGTHS } =
+    await import("../constants.js");
   const expectedSkLen = MLDSA_SK_LENGTHS[level];
   const expectedPkLen = MLDSA_PK_LENGTHS[level];
   if (!expectedSkLen || !expectedPkLen) {

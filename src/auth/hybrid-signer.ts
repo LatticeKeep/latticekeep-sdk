@@ -96,9 +96,10 @@ export function assembleHybridAuthEntry(
   });
 
   // Use V2 credentials if available (Protocol 30+), fallback to V1
-  const credentials = typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function"
-    ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(addrCreds)
-    : xdr.SorobanCredentials.sorobanCredentialsAddress(addrCreds);
+  const credentials =
+    typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function"
+      ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(addrCreds)
+      : xdr.SorobanCredentials.sorobanCredentialsAddress(addrCreds);
 
   return new xdr.SorobanAuthorizationEntry({
     credentials,
@@ -172,9 +173,10 @@ export interface BuildUnsignedAuthEntryParams {
   networkPassphrase: string;
 }
 
-export function buildUnsignedAuthEntry(
-  params: BuildUnsignedAuthEntryParams,
-): { authEntry: xdr.SorobanAuthorizationEntry; payloadParams: SorobanAuthPayloadParams } {
+export function buildUnsignedAuthEntry(params: BuildUnsignedAuthEntryParams): {
+  authEntry: xdr.SorobanAuthorizationEntry;
+  payloadParams: SorobanAuthPayloadParams;
+} {
   if (!params.networkPassphrase || !params.networkPassphrase.trim()) {
     throw new Error(
       "networkPassphrase is required and must not be empty. " +

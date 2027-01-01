@@ -22,12 +22,8 @@ describe("ML-DSA keystore encryption/decryption", () => {
 
     const decrypted = await decryptMlDsaKeystore(keystore, password);
     expect(decrypted.level).toBe("ML-DSA-44");
-    expect(Buffer.from(decrypted.publicKey)).toEqual(
-      Buffer.from(kp.publicKey),
-    );
-    expect(Buffer.from(decrypted.secretKey)).toEqual(
-      Buffer.from(kp.secretKey),
-    );
+    expect(Buffer.from(decrypted.publicKey)).toEqual(Buffer.from(kp.publicKey));
+    expect(Buffer.from(decrypted.secretKey)).toEqual(Buffer.from(kp.secretKey));
     expect(Buffer.from(decrypted.publicKeyHash)).toEqual(
       Buffer.from(kp.publicKeyHash),
     );
