@@ -14,5 +14,6 @@ export type {
   Ed25519SignAuthParams,
   MlDsaSignAuthParams,
   AssembleHybridAuthEntryParams,
+  BuildUnsignedAuthEntryParams,
   DummySignerDescriptor,
 } from "./hybrid-signer.js";

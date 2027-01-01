@@ -155,19 +155,49 @@ export function createDummyHybridSignatures(
   });
 }
 
+/**
+ * Parameters for building an unsigned authorization entry.
+ *
+ * The `networkPassphrase` is required so the returned payload hash is bound to
+ * the correct network. The credential version (V1 or V2) is chosen
+ * automatically using the same logic as `assembleHybridAuthEntry()`, ensuring
+ * the preimage type matches the credential type the Soroban host will verify.
+ */
+export interface BuildUnsignedAuthEntryParams {
+  rootInvocation: xdr.SorobanAuthorizedInvocation;
+  vaultAddress: string;
+  nonce: bigint;
+  signatureExpirationLedger: number;
+  /** Required. The network passphrase for the target Soroban network. */
+  networkPassphrase: string;
+}
+
 export function buildUnsignedAuthEntry(
-  params: Omit<AssembleHybridAuthEntryParams, "signatures">,
+  params: BuildUnsignedAuthEntryParams,
 ): { authEntry: xdr.SorobanAuthorizationEntry; payloadParams: SorobanAuthPayloadParams } {
+  if (!params.networkPassphrase || !params.networkPassphrase.trim()) {
+    throw new Error(
+      "networkPassphrase is required and must not be empty. " +
+        "Pass the correct network passphrase (e.g. Networks.TESTNET) to ensure " +
+        "the authorization payload is bound to the intended network.",
+    );
+  }
+
   const emptySignatures = xdr.ScVal.scvVec([]);
 
-  const credentials = xdr.SorobanCredentials.sorobanCredentialsAddress(
-    new xdr.SorobanAddressCredentials({
-      address: new Address(params.vaultAddress).toScAddress(),
-      nonce: xdr.Int64.fromString(params.nonce.toString()),
-      signatureExpirationLedger: params.signatureExpirationLedger,
-      signature: emptySignatures,
-    }),
-  );
+  const addrCreds = new xdr.SorobanAddressCredentials({
+    address: new Address(params.vaultAddress).toScAddress(),
+    nonce: xdr.Int64.fromString(params.nonce.toString()),
+    signatureExpirationLedger: params.signatureExpirationLedger,
+    signature: emptySignatures,
+  });
+
+  const useV2 =
+    typeof xdr.SorobanCredentials.sorobanCredentialsAddressV2 === "function";
+
+  const credentials = useV2
+    ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(addrCreds)
+    : xdr.SorobanCredentials.sorobanCredentialsAddress(addrCreds);
 
   const authEntry = new xdr.SorobanAuthorizationEntry({
     credentials,
@@ -175,10 +205,11 @@ export function buildUnsignedAuthEntry(
   });
 
   const payloadParams: SorobanAuthPayloadParams = {
-    networkPassphrase: "",
+    networkPassphrase: params.networkPassphrase,
     nonce: params.nonce,
     signatureExpirationLedger: params.signatureExpirationLedger,
     invocation: params.rootInvocation,
+    ...(useV2 ? { address: params.vaultAddress } : {}),
   };
 
   return { authEntry, payloadParams };
